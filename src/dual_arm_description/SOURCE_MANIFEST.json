@@ -1,0 +1,15 @@
+{
+  "source": "/home/ubuntu-24-04/ck/V3.2_4310_URDF/V3.2_4310_URDF",
+  "note": "Original CAD geometry, inertial data and limits retained; resource URI only renamed. CAD limits are NOT commissioned mechanical safety limits.",
+  "sha256": {
+    "urdf/V3.2_4310_URDF.urdf": "2a31878b328657a860d734c53f06bd242b5522144c1625754f58edc0c23a640e",
+    "meshes/base_link.STL": "57f00749ec68f43b7e17f588748f6501d91513bc2ee360f930301fcbed7a741e",
+    "meshes/j0_Link.STL": "848c635fdf1e8b4a37fa5e2ce7ee0e58a387116f55760130ab04ad19159f8337",
+    "meshes/j1_Link.STL": "176e4aeaeec617bbd22fcbce905cfc580bfc9d3ff49170f387be9e68833d4f55",
+    "meshes/j2_Link.STL": "86b7c0871d001ab3ddf4560248524b2c37b8e61d47aa5b0941e79c7db33e307f",
+    "meshes/j3_Link.STL": "929447af76a77c3e27da9cba8e9d6220e81e3e11811f71834584b708a18ee01b",
+    "meshes/j4_Link.STL": "8f89769c23e74c888e80d57b8d39fa2d8046b2cf441c0fb835c538e0491c1e21",
+    "meshes/j5_Link.STL": "c79690da03344921b56076cd18f2f47d5d5011dcd9554f723cb0a4a4d96aff4a",
+    "meshes/j6_Link.STL": "3753ad0035ada9a406c7ea4cda3428fbe2f5647165bdc742caad69d75bcf4398"
+  }
+}

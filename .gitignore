@@ -1,0 +1,19 @@
+build/
+install/
+log/
+__pycache__/
+.pytest_cache/
+*.pyc
+# Local diagnostics and backups (not source deliverables)
+reports/
+backups/
+
+# Credentials and editor/local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.swp
+.vscode/
+.idea/

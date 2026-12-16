@@ -1,0 +1,129 @@
+# Single gravity feedforward + motor MIT kp/kd. Not commissioned for real hardware.
+commissioned: false
+transport: damiao
+device: ''
+bitrate: 1000000
+feedback_timeout: 0.2
+joints:
+- name: j0_joint
+  motor_id: 1
+  feedback_id: 17
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+- name: j1_joint
+  motor_id: 2
+  feedback_id: 18
+  p_max: 12.5664
+  v_max: 10.0
+  t_max: 28.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -4.712
+  upper: 0.0
+- name: j2_joint
+  motor_id: 3
+  feedback_id: 19
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+- name: j3_joint
+  motor_id: 4
+  feedback_id: 20
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+- name: j4_joint
+  motor_id: 5
+  feedback_id: 21
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+- name: j5_joint
+  motor_id: 6
+  feedback_id: 22
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+- name: j6_joint
+  motor_id: 7
+  feedback_id: 23
+  p_max: 12.5664
+  v_max: 30.0
+  t_max: 10.0
+  direction: 1.0
+  scale: 1.0
+  offset: 0.0
+  effort_limit: 5.0
+  lower: -6.28
+  upper: 6.28
+controller:
+  gravity_gains:
+  - 0.0
+  - 0.3
+  - 0.3
+  - 0.3
+  - 0.3
+  - 0.0
+  - 0.0
+  ramp_seconds: 4.0
+  kp:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  kd:
+  - 0.5
+  - 1.5
+  - 1.8
+  - 1.3
+  - 0.6
+  - 0.4
+  - 0.4
+commissioning:
+  motor_ranges_verified: false
+  calibration_verified: false
+  mechanical_limits_verified: false
+  motor_timeout_verified: false
+  support_and_power_cut_ready: false
+motor_range_confirmation:
+  source: operator-confirmed actual motor settings
+  models:
+    j1_joint: DM4340
+    other_joints: DM4310
+  method: human confirmation; not device register readback

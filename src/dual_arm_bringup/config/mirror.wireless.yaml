@@ -1,0 +1,32 @@
+# Experimental HIGH-THROUGHPUT wireless profile, NOT the measured 680 B/s mode.
+# Require >=5 KB/s measured full-duplex application throughput and bounded latency.
+# Explicitly override follower_port with the confirmed radio adapter path; no guessing.
+# Firmware must answer GET_STATUS with matching seq, no periodic STATUS flood,
+# and support the explicitly coordinated 300ms target watchdog.
+mirror_node:
+  ros__parameters:
+    mock: false
+    follower_transport: wireless_uart
+    follower_port: ''
+    follower_baud: 115200
+    follower_target_hz: 10.0
+    follower_status_hz: 10.0
+    # Wireless targets use the second half of each status-request period;
+    # avoid same-tick query/target radio bursts. Freshness remains 200ms.
+    joint_names: [j0_joint, j1_joint, j2_joint, j3_joint, j4_joint, j5_joint, j6_joint]
+    follower_joint_names: [follower_j0_joint, follower_j1_joint, follower_j2_joint, follower_j3_joint, follower_j4_joint, follower_j5_joint, follower_j6_joint]
+    mirror_sign: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    mirror_offset: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    leader_limit_lo: [-6.28, -6.28, -6.28, -6.28, -6.28, -6.28, -6.28]
+    leader_limit_hi: [6.28, 6.28, 6.28, 6.28, 6.28, 6.28, 6.28]
+    # Match firmware placeholder limits; update both after mechanical calibration.
+    follower_limit_lo: [-3.0, -3.0, -3.0, -3.0, -3.0, -3.0, -3.0]
+    follower_limit_hi: [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+    hold_joints: []
+    leader_timeout: 0.2
+    follower_timeout: 0.2
+    # 0.05 rad/s * 0.1s = the unchanged maximum 0.005 rad per wire target.
+    max_velocity: 0.05
+    max_step: 0.005
+    align_tolerance: 0.03
+    align_timeout: 30.0

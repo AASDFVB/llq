@@ -1,0 +1,286 @@
+1. 终端A：启动主臂程序和 RViz
+如果旧程序仍在运行，先在旧终端按 Ctrl+C 退出，再执行：
+
+bash
+
+
+cd ~/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+tools/llq leader profile:="$HOME/Desktop/llq/config/leader.bounds628.yaml" rviz:=true
+保持终端A运行。此时不会自动使能，也未开启重力补偿。 如果启动报错退出，先处理报错，不执行下面的使能命令。
+
+2. 终端B：加载环境、检查状态
+另开一个终端：
+
+bash
+
+
+cd ~/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+ros2 control list_hardware_components
+ros2 control list_controllers
+应看到：
+
+LeaderSystem 为 inactive
+gravity_controller 为 inactive
+两个终端应使用相同的 ROS_DOMAIN_ID；不要一个改了、另一个没改。
+
+3. 终端B：使能并开启重力补偿
+这条会真实出力：
+
+bash
+
+
+python3 tools/leader_power.py on --supported-and-authorized
+重力前馈和电机 KP/KD 在 4秒内渐入，期间继续扶持机械臂。当前配置为 KP全0、KD全0.1，重力倍率仅 j1 为0.8。
+
+4. 终端B：查看状态
+查看一条健康状态：
+
+bash
+
+
+ros2 topic echo /leader/status --once
+正常应为：
+
+mode: gravity
+fault: false
+七轴 valid 全部 true
+七轴 error_code 全部 1
+查看一条实际关节反馈：
+
+bash
+
+
+ros2 topic echo /leader/joint_states --once
+持续查看状态频率：
+
+bash
+
+
+ros2 topic hz /leader/status
+按 Ctrl+C 只结束频率观察，不会停止重力补偿。
+
+5. 终端B：失能、停止重力补偿
+先可靠支撑机械臂，再执行：
+
+bash
+
+
+python3 tools/leader_power.py off --supported-and-authorized
+如果是新开的终端，完整命令如下：
+
+bash
+
+
+cd ~/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+python3 tools/leader_power.py off --supported-and-authorized
+该命令请求停用重力控制器并停用主臂硬件，发送失能。不要把失能后的机械臂当作仍有托举。
+
+6. 全部关闭
+完成失能后：
+
+回到终端A按 Ctrl+C，退出主臂程序和 RViz。
+关闭电机电源。
+如果失能命令报错，不要认定电机已经失能；保持支撑并使用物理断电。
+
+7. 停机后修改参数
+编辑这份新配置：
+
+bash
+
+
+cd ~/Desktop/llq
+nano config/leader.bounds628.yaml
+修改 YAML 后不需要重新编译，但必须退出旧启动程序，再按第1步重新启动，才能加载新参数。
+
+只有修改源码后才需要编译：
+
+bash
+
+
+cd ~/Desktop/llq
+tools/llq build
+顺序记住：启动程序 → 检查 inactive → on 开补偿 → 查看状态 → 支撑 → off 失能 → Ctrl+C → 断电。
+
+
+已写好：主臂七轴角度读取脚本。
+
+使用方法
+先停止ROS主臂进程，确认电机失能、机械臂可靠支撑，再运行：
+
+bash
+
+
+cd ~/Desktop/llq
+python3 tools/leader_angles.py --authorize-zero-mit
+默认读取30秒，按 Ctrl+C 可提前结束。读取更长时间：
+
+bash
+
+
+python3 tools/leader_angles.py --authorize-zero-mit --seconds 300
+
+
+
+
+
+
+下面从 PCAN初始化 → 启动联调 → 查看状态 → 停机 完整走一遍。这些命令供你手动执行，我没有执行新的操作。
+
+当前连接保持：
+
+主臂：PCAN-USB → SocketCAN can0，1Mbps
+从臂：逐飞无线 → /dev/ttyACM0，不是PCAN
+从臂固件已包含 j0反向、j0／j2传动比2∶1
+从臂上次报告j4温度101°C并故障停机。以下只启动通信，不恢复从臂动力或跟随。
+
+1．先关闭当前联调
+可靠支撑两臂后，在新终端执行：
+
+bash
+
+
+cd /home/ubuntu-24-04/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+# 从臂显式失能
+ros2 service call /mirror_node/enable \
+  std_srvs/srv/SetBool '{data: false}'
+
+# 主臂关闭补偿并失能
+python3 tools/leader_power.py off --supported-and-authorized
+然后到原来的联调终端按 Ctrl+C。不要在原控制进程仍运行时重配PCAN。
+
+2．检查PCAN设备
+bash
+
+
+# 加载Linux PCAN SocketCAN驱动
+sudo modprobe peak_usb
+
+# 查看USB设备
+lsusb
+
+# 查看CAN接口
+ip -br link show type can
+应看到PCAN设备（USB ID通常为0c72:000c）和can0。如果没有can0，先不要继续，也不要假定其他CAN接口就是主臂PCAN。
+
+3．初始化PCAN为1Mbps
+确认主臂PCAN对应can0后：
+
+bash
+
+
+sudo ip link set dev can0 down
+
+sudo ip link set dev can0 type can \
+  bitrate 1000000 \
+  restart-ms 100
+
+sudo ip link set dev can0 up
+
+# 查看状态、实际波特率和错误计数
+ip -details -statistics link show can0
+应显示：
+
+接口UP
+bitrate 1000000
+正常情况下CAN状态为ERROR-ACTIVE
+restart-ms 100仅设置CAN控制器bus-off恢复，不会使能电机，也不会解除应用故障锁存。
+
+4．确认逐飞串口身份
+不要误用旧CH340的/dev/ttyUSB0：
+
+bash
+
+
+python3 - <<'PY'
+from serial.tools import list_ports
+
+for p in list_ports.comports():
+    print(
+        p.device,
+        f"VID={p.vid:04x}" if p.vid is not None else "",
+        f"PID={p.pid:04x}" if p.pid is not None else "",
+        f"SERIAL={p.serial_number}"
+    )
+PY
+当前逐飞设备应为：
+
+代码块
+
+
+/dev/ttyACM0 VID=2e3c PID=5740 SERIAL=055A52E71E28
+5．启动主从联调，不自动使能
+在终端A执行并保持该终端运行：
+
+bash
+
+
+cd /home/ubuntu-24-04/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+tools/llq hardware \
+  profile:=/home/ubuntu-24-04/Desktop/llq/config/leader.bounds628.yaml \
+  mirror_profile:=/home/ubuntu-24-04/Desktop/llq/src/dual_arm_bringup/config/mirror.wireless.yaml \
+  follower_port:=/dev/ttyACM0 \
+  rviz:=false
+启动后主臂应保持inactive，从臂不自动使能。若保留STOPPED故障锁存，不要直接复位。
+
+6．另开终端查看状态
+在终端B执行：
+
+bash
+
+
+cd /home/ubuntu-24-04/Desktop/llq
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+
+# 主臂硬件是否失能
+ros2 control list_hardware_components
+
+# 主臂控制器状态
+ros2 control list_controllers
+
+# 镜像状态、从臂角度及首次停止原因
+ros2 topic echo /teleop/state --once --full-length
+
+# 主臂角度，单位rad
+ros2 topic echo /leader/joint_states \
+  --once --qos-reliability best_effort
+读取C板CAN／UART诊断现场：
+
+bash
+
+
+python3 tools/follower_debug_snapshot.py --read-stlink
+联调进程占用串口时，不要同时运行直接打开串口的只读工具。
+
+7．退出时的顺序
+先支撑两臂，再执行：
+
+bash
+
+
+ros2 service call /mirror_node/enable \
+  std_srvs/srv/SetBool '{data: false}'
+
+python3 tools/leader_power.py off --supported-and-authorized
+确认失能后，在终端A按 Ctrl+C。如果还要关闭PCAN接口：
+
+bash
+
+
+sudo ip link set dev can0 down
+先完成通信检查，确认j1／j4温度及电机故障恢复后，再进行使能和跟随；目前不要直接启动运动。

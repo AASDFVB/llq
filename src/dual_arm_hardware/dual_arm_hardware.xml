@@ -1,0 +1,5 @@
+<library path="dual_arm_hardware">
+  <class name="dual_arm_hardware/LeaderSystem" type="dual_arm_hardware::LeaderSystem" base_class_type="hardware_interface::SystemInterface">
+    <description>Commissioning-gated seven-axis effort leader system.</description>
+  </class>
+</library>

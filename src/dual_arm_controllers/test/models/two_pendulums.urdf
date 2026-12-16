@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<robot name="mapping">
+  <link name="base"/>
+  <link name="bob_a"><inertial><origin xyz="1 0 0"/><mass value="2"/>
+    <inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial></link>
+  <link name="bob_z"><inertial><origin xyz="0.5 0 0"/><mass value="3"/>
+    <inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial></link>
+  <joint name="a_joint" type="revolute"><parent link="base"/><child link="bob_a"/>
+    <axis xyz="0 1 0"/><limit lower="-2" upper="2" effort="100" velocity="10"/></joint>
+  <joint name="z_joint" type="continuous"><parent link="base"/><child link="bob_z"/>
+    <axis xyz="0 1 0"/></joint>
+</robot>

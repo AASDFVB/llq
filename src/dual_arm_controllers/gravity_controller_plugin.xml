@@ -1,0 +1,7 @@
+<library path="dual_arm_gravity_controller">
+  <class name="dual_arm_controllers/GravityController"
+         type="dual_arm_controllers::GravityController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>Seven-axis Pinocchio gravity feedforward with motor-side MIT kp/kd controller.</description>
+  </class>
+</library>

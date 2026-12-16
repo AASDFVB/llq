@@ -1,0 +1,15 @@
+{
+  "joint": "j3_joint",
+  "motor_id": 4,
+  "profile": "config/leader.bounds628.yaml",
+  "evidence": "reports/zero_capture_20261216_041105.json",
+  "previous_offset": -0.17736964980544734,
+  "new_offset": 1.43563953307393,
+  "raw_motor_median_rad": -1.43563953307393,
+  "samples": 20,
+  "span_rad": 0.0,
+  "disabled_error_code": 0,
+  "reference_joint_angle_rad": 0,
+  "user_confirmed_reference_pose": true,
+  "note": "Only j3 software offset updated; other offsets, gains, gravity, direction/scale and bounds unchanged. No FC/FD/FE or internal-zero write. Runtime must reload profile before using new offset."
+}

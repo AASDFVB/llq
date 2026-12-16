@@ -1,0 +1,50 @@
+#ifndef FOLLOWER_H
+#define FOLLOWER_H
+#include <stdbool.h>
+#include <stdint.h>
+#include "serial_protocol.h"
+#define AXES 7
+#define CONTROL_MS 2u
+#define FEEDBACK_MS 80u
+#define TARGET_MS 300u
+#define COMM_MS 400u
+#define ENABLE_MS 240u
+
+typedef struct {
+    uint8_t bus, id, master;
+    const char *model;
+    float pmax, vmax, tmax, ratio, direction, offset, qmin, qmax, speed;
+} axis_config_t;
+extern const axis_config_t axis_config[AXES];
+typedef struct {
+    float q, dq, tau, command, goal;
+    uint32_t feedback_ms;
+    uint8_t error;
+    int8_t temperature;
+    bool seen;
+} axis_t;
+typedef struct {
+    bool (*can_send)(uint8_t bus, uint16_t id, const uint8_t data[8]);
+    void (*can_clear)(void); /* cancel queued/active motion before disable */
+    bool (*serial_send)(const uint8_t *data, uint16_t size);
+} follower_io_t;
+typedef struct {
+    axis_t axis[AXES];
+    follower_io_t io;
+    sp_parser_t parser;
+    uint32_t now, last_frame, last_target, last_control, last_status, enable_start, phase_start;
+    uint8_t state, reason, flags, enabled, pending_mask, pending_seq, phase, last_seq;
+    bool stopped, tx_fault;
+} follower_t;
+void follower_init(follower_t *f, follower_io_t io, uint32_t now);
+void follower_receive(follower_t *f, uint8_t byte, uint32_t now);
+void follower_feedback(follower_t *f,
+                       uint8_t bus,
+                       uint16_t id,
+                       const uint8_t *d,
+                       uint8_t len,
+                       uint32_t now);
+void follower_tick(follower_t *f, uint32_t now);
+void follower_transport_fault(follower_t *f);
+void follower_status(const follower_t *f, uint8_t out[66]);
+#endif

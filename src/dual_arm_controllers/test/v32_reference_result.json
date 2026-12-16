@@ -1,0 +1,41 @@
+{
+  "model": "/home/ubuntu-24-04/Desktop/llq/src/dual_arm_description/urdf/leader.urdf",
+  "model_sha256": "6a58264516e003f5165e48b2bceba58308f59e620d08413473931a0f2e857a62",
+  "reference": "/home/ubuntu-24-04/ck/dual_arm_teleop/leader_pc/gravity_comp.py",
+  "reference_sha256": "94a1820d1594bc48940a0ad04ebe7a28b8fbeca883f4fec443fa1f94a70103b0",
+  "reference_top_level": "Verified: docstring, math/XML imports, G0 constant, class/function definitions only; no hardware test executed",
+  "comparison": "C++ GravityModel Pinocchio generalized gravity vs legacy ArmModel.gravity_torque; URDF coordinates, no motor signs/offsets/gain",
+  "poses": 129,
+  "random_seed": 20261215,
+  "tolerance_nm": 1e-10,
+  "max_absolute_error_nm": 1.7763568394002505e-15,
+  "rms_error_nm": 3.0766922206251098e-16,
+  "max_axis_errors_nm": [
+    2.498001805406602e-16,
+    1.7763568394002505e-15,
+    1.1102230246251565e-15,
+    6.661338147750939e-16,
+    3.3306690738754696e-16,
+    6.621764768455218e-17,
+    2.6969529040576923e-18
+  ],
+  "passed": true,
+  "zero_pose_pinocchio_nm": [
+    0.0,
+    -2.645369523740044,
+    2.312541022236957,
+    -0.9229209094491571,
+    0.778072009492287,
+    0.00012156926447700001,
+    1.3384417706999998e-05
+  ],
+  "zero_pose_reference_nm": [
+    0.0,
+    -2.645369523740043,
+    2.3125410222369576,
+    -0.9229209094491571,
+    0.778072009492287,
+    0.00012156926447699686,
+    1.3384417706999138e-05
+  ]
+}

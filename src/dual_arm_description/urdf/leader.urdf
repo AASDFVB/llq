@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="V3.2_4310_URDF">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="4.9545E-05 -0.00010539 -0.035842"
+        rpy="0 0 0" />
+      <mass
+        value="0.5256" />
+      <inertia
+        ixx="0.00075444"
+        ixy="-1.3732E-06"
+        ixz="-1.8637E-07"
+        iyy="0.00076621"
+        iyz="1.2524E-07"
+        izz="0.0014661" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="j0_Link">
+    <inertial>
+      <origin
+        xyz="0.0032075 5.8316E-05 0.053745"
+        rpy="0 0 0" />
+      <mass
+        value="0.49765" />
+      <inertia
+        ixx="0.00022331"
+        ixy="-1.9955E-08"
+        ixz="-2.1344E-06"
+        iyy="0.00017711"
+        iyz="9.9639E-08"
+        izz="0.00015305" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j0_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j0_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j0_joint"
+    type="revolute">
+    <origin
+      xyz="0 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="j0_Link" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="24.94" />
+  </joint>
+  <link
+    name="j1_Link">
+    <inertial>
+      <origin
+        xyz="0.0017591 -0.20359 -0.00025647"
+        rpy="0 0 0" />
+      <mass
+        value="0.68513" />
+      <inertia
+        ixx="0.0016116"
+        ixy="-1.1934E-06"
+        ixz="2.3328E-07"
+        iyy="0.00013289"
+        iyz="-3.7862E-07"
+        izz="0.0015347" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j1_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j1_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j1_joint"
+    type="revolute">
+    <origin
+      xyz="-0.00119 0 0.058"
+      rpy="0 0 0" />
+    <parent
+      link="j0_Link" />
+    <child
+      link="j1_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="9"
+      velocity="5.44" />
+  </joint>
+  <link
+    name="j2_Link">
+    <inertial>
+      <origin
+        xyz="0.0069989 0.094878 3.283E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.35921" />
+      <inertia
+        ixx="0.0001856"
+        ixy="2.8317E-08"
+        ixz="2.2453E-07"
+        iyy="9.3276E-05"
+        iyz="2.7177E-08"
+        izz="0.00014537" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j2_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j2_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j2_joint"
+    type="revolute">
+    <origin
+      xyz="0 -0.255 0"
+      rpy="0 0 0" />
+    <parent
+      link="j1_Link" />
+    <child
+      link="j2_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="20.94" />
+  </joint>
+  <link
+    name="j3_Link">
+    <inertial>
+      <origin
+        xyz="-0.0027638 0.084726 0.043729"
+        rpy="0 0 0" />
+      <mass
+        value="0.35969" />
+      <inertia
+        ixx="0.00022328"
+        ixy="-1.2827E-05"
+        ixz="-8.2455E-06"
+        iyy="0.00016118"
+        iyz="-2.575E-05"
+        izz="0.00019882" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j3_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j3_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j3_joint"
+    type="revolute">
+    <origin
+      xyz="0 0.1 0"
+      rpy="0 0 0" />
+    <parent
+      link="j2_Link" />
+    <child
+      link="j3_Link" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="20.942" />
+  </joint>
+  <link
+    name="j4_Link">
+    <inertial>
+      <origin
+        xyz="0.074366 -0.0014308 5.5354E-06"
+        rpy="0 0 0" />
+      <mass
+        value="0.33444" />
+      <inertia
+        ixx="0.00013561"
+        ixy="-3.9498E-06"
+        ixz="-1.1181E-07"
+        iyy="0.00010392"
+        iyz="-1.5618E-07"
+        izz="0.00010732" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j4_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j4_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j4_joint"
+    type="revolute">
+    <origin
+      xyz="0 0.08948 0.05"
+      rpy="0 0 0" />
+    <parent
+      link="j3_Link" />
+    <child
+      link="j4_Link" />
+    <axis
+      xyz="0 -1 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="20.94" />
+  </joint>
+  <link
+    name="j5_Link">
+    <inertial>
+      <origin
+        xyz="0.041152 2.99E-05 6.6043E-06"
+        rpy="0 0 0" />
+      <mass
+        value="0.36883" />
+      <inertia
+        ixx="0.00015264"
+        ixy="-2.2054E-07"
+        ixz="-4.2287E-08"
+        iyy="0.00010446"
+        iyz="8.9863E-07"
+        izz="0.00010334" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j5_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.87059 0.9098 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j5_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j5_joint"
+    type="revolute">
+    <origin
+      xyz="0.1005 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="j4_Link" />
+    <child
+      link="j5_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="20.94" />
+  </joint>
+  <link
+    name="j6_Link">
+    <inertial>
+      <origin
+        xyz="0.0021929 0.0001069 0.00070516"
+        rpy="0 0 0" />
+      <mass
+        value="0.012763" />
+      <inertia
+        ixx="1.0417E-05"
+        ixy="-4.1896E-10"
+        ixz="-2.764E-09"
+        iyy="6.4197E-06"
+        iyz="-3.1069E-06"
+        izz="4.0446E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j6_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://dual_arm_description/meshes/j6_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="j6_joint"
+    type="revolute">
+    <origin
+      xyz="0.0695 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="j5_Link" />
+    <child
+      link="j6_Link" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-6.28"
+      upper="6.28"
+      effort="7"
+      velocity="20.94" />
+  </joint>
+</robot>
