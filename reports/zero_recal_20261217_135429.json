@@ -1,0 +1,44 @@
+{
+ "captured_at": "2026-12-17 13:57:27",
+ "scope": "leader + follower zero recalibration (SocketCAN zero-MIT + serial STATUS)",
+ "leader_raw_q_motor_rad": {
+  "j0": 0.002876,
+  "j1": -0.091849,
+  "j2": -0.036624,
+  "j3": -1.461334,
+  "j4": 0.26174,
+  "j5": -1.233918,
+  "j6": -0.546299
+ },
+ "leader_new_offset": {
+  "j0": -0.002876,
+  "j1": 0.091849,
+  "j2": 0.036624,
+  "j3": 1.461334,
+  "j4": -0.26174,
+  "j5": 1.233918,
+  "j6": 0.546299
+ },
+ "follower_q_measured_rad": {
+  "j0": 0.039116,
+  "j1": 0.008052,
+  "j2": -0.015914,
+  "j3": 0.521562,
+  "j4": -0.001152,
+  "j5": 0.018023,
+  "j6": -5.73527
+ },
+ "follower_new_offset": {
+  "j0": -0.039788,
+  "j1": 0.002877,
+  "j2": -0.719546,
+  "j3": -0.304692,
+  "j4": -0.048896,
+  "j5": 2.974634,
+  "j6": -3.330029
+ },
+ "formula": "leader offset=-direction*scale*q_motor; follower offset=old_offset-q_measured",
+ "leader_motors": "disabled (err=0) during capture",
+ "follower_j6_fold": "measured -5.7353 rad folded by +2*pi to +0.5479 rad; offset computed from folded value",
+ "note": "operator confirmed both arms at URDF zero pose"
+}

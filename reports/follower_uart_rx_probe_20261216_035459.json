@@ -1,0 +1,38 @@
+{
+  "mode": "READ_ONLY_STLINK_AND_ONE_GET_STATUS_NO_RESET_HALT_WRITE",
+  "before": "Open On-Chip Debugger 0.12.0\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html\nInfo : auto-selecting first available session transport \"hla_swd\". To override use 'transport select <transport>'.\nInfo : The selected transport took over low-level target control. The results might differ compared to plain JTAG/SWD\nadapter speed: 1000 kHz\n\nInfo : clock speed 1000 kHz\nInfo : STLINK V2J46S7 (API v2) VID:PID 0483:3748\nInfo : Target voltage: 3.304254\nInfo : [stm32f4x.cpu] Cortex-M4 r0p1 processor detected\nInfo : [stm32f4x.cpu] target has 6 breakpoints, 4 watchpoints\nInfo : starting gdb server for stm32f4x.cpu on 3333\nInfo : Listening on port 3333 for gdb connections\n    TargetName         Type       Endian TapName            State       \n--  ------------------ ---------- ------ ------------------ ------------\n 0* stm32f4x.cpu       hla_target little stm32f4x.cpu       running\n\n0x20000aa8: 00000000 00000000 000005f8 000005f8 00000000 000107b2 \n\n0x200016b4: 00000000 00000000 00000000 \n\n0x40011008: 000002d9 0000212c 00000000 \n\n0x40020400: 0000aa80 00000000 0000fcc0 00005500 0000fffb 00000000 00000000 00000000 \n0x40020420: 79900000 00000000 \n\n0xe000e104: 00000020 \n\nshutdown command invoked\n",
+  "after": "Open On-Chip Debugger 0.12.0\nLicensed under GNU GPL v2\nFor bug reports, read\n\thttp://openocd.org/doc/doxygen/bugs.html\nInfo : auto-selecting first available session transport \"hla_swd\". To override use 'transport select <transport>'.\nInfo : The selected transport took over low-level target control. The results might differ compared to plain JTAG/SWD\nadapter speed: 1000 kHz\n\nInfo : clock speed 1000 kHz\nInfo : STLINK V2J46S7 (API v2) VID:PID 0483:3748\nInfo : Target voltage: 3.301013\nInfo : [stm32f4x.cpu] Cortex-M4 r0p1 processor detected\nInfo : [stm32f4x.cpu] target has 6 breakpoints, 4 watchpoints\nInfo : starting gdb server for stm32f4x.cpu on 3333\nInfo : Listening on port 3333 for gdb connections\n    TargetName         Type       Endian TapName            State       \n--  ------------------ ---------- ------ ------------------ ------------\n 0* stm32f4x.cpu       hla_target little stm32f4x.cpu       running\n\n0x20000aa8: 00000006 00000006 000007b0 000007b0 00000000 00011176 \n\n0x200016b4: 00000001 00000000 00000000 \n\n0x40011008: 000002d9 0000212c 00000000 \n\n0x40020400: 0000aa80 00000000 0000fcc0 00005500 0000fffb 00000000 00000000 00000000 \n0x40020420: 79900000 00000000 \n\n0xe000e104: 00000020 \n\nshutdown command invoked\n",
+  "frames": [
+    [
+      129,
+      237,
+      66,
+      "000008"
+    ],
+    [
+      130,
+      237,
+      2,
+      "0800"
+    ],
+    [
+      129,
+      136,
+      66,
+      "000008"
+    ],
+    [
+      129,
+      137,
+      66,
+      "000008"
+    ],
+    [
+      129,
+      138,
+      66,
+      "000008"
+    ]
+  ],
+  "rx_bytes": 373
+}

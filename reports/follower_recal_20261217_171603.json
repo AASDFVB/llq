@@ -1,0 +1,24 @@
+{
+ "captured_at": "2026-12-17 17:16:03",
+ "scope": "follower zero recalibration (serial STATUS median, 129 frames, motors disabled)",
+ "follower_q_measured_rad": {
+  "j0": -0.028379,
+  "j1": -0.010354,
+  "j2": -0.071907,
+  "j3": 1.018581,
+  "j4": 0.005368,
+  "j5": 0.050621,
+  "j6": -0.077083
+ },
+ "follower_new_offset": {
+  "j0": 0.001246,
+  "j1": 0.018599,
+  "j2": -0.610439,
+  "j3": -2.279727,
+  "j4": -0.042376,
+  "j5": 2.932065,
+  "j6": 2.901
+ },
+ "formula": "follower offset=old_offset-q_measured",
+ "note": "operator-confirmed URDF zero pose; j3 corrected from sagged 17:02 capture"
+}

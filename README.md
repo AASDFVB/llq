@@ -8,9 +8,11 @@
 
 ## 操作手册
 
-- [当前从臂4Pin串口](<docs/从臂4Pin串口.md>)：USART6 PG9 RX / PG14 TX，USB零位验证版已完整备份；仅修改编译，烧录另行确认。
-- [已验证USB版说明](<docs/从臂USB直连.md>)：原生USB零位版在C板验证成功，当前改为4Pin的源码不再提供USB控制。
-- [早期逐飞无线设计记录](<docs/从臂C板无线POSVEL.md>)：保留历史设计及带宽限制，实际当前配置以4Pin说明为准。
+当前真机联调使用**逐飞无线串口**（SEEKFREE /dev/ttyACM0，`mirror.wireless.yaml`，目标/状态各 5Hz，j4 反向映射，全轴跟随）；`tools/llq hardware` 启动方式与完整序列见根目录 `命令.txt`。以下为各连接方式的历史与参考说明：
+
+- [历史：从臂4Pin串口](<docs/从臂4Pin串口.md>)：早期 4Pin 方案（该文档记 USART6，固件 README 记当前板级为 USART1 PA9/PB7；两者均早于无线方案，接线以固件源码为准）。USB零位验证版已完整备份。
+- [已废弃：从臂USB直连](<docs/从臂USB直连.md>)：原生USB零位版在C板验证成功；当前固件不再提供USB控制，对应 `mirror.usb.yaml` 已废弃。
+- [早期逐飞无线设计记录](<docs/从臂C板无线POSVEL.md>)：保留历史设计及带宽限制；当前实际配置即上述无线方案。
 
 - [主臂重力补偿首次故障诊断](<docs/主臂重力补偿故障诊断.md>)：整臂突然掉力时区分控制器首因与后续硬件锁停，不取消保护。
 - [仅主臂启动](<docs/仅主臂启动.md>)：独立 `tools/llq leader` 入口，不需要从臂串口；含完整命令和先决条件。
@@ -34,7 +36,7 @@ controller_manager 200Hz → C++ GravityController → q/dq/kp/kd/FF → LeaderS
                               ↑                           ↓
                          Pinocchio           新鲜反馈/校准/错误码
                               ↓ 同采样时间戳的JointState + LeaderStatus
-                           MirrorCore 50Hz → CRC16 → 原从臂固件
+                           MirrorCore（无线5Hz，有线最高50Hz）→ CRC16 → 从臂固件
                               ↑                  ↓
                        真实误差/联锁 ← STATUS/ACK/NACK
 
@@ -108,11 +110,11 @@ ros2 launch dual_arm_bringup teleop.launch.py \
 - 控制侧按关节名映射模型，不假设Pinocchio内部向量顺序。
 - 主从使用真实从臂反馈判断对齐，发布逐轴跟踪误差和最大误差。
 - 帧浮点精度不等于机械精度：编码器量化、零位误差、外部传动、摩擦、负载、通信延迟均需实机测量。
-- j4/j6 保持历史屏蔽，未擅自解除；七轴数据可用不代表七轴全部参与镜像。
+- j4/j6 屏蔽仅存在于 mock 默认配置（hold_joints=[4,6]）；当前 `mirror.wireless.yaml` 为全轴跟随（hold_joints 空）且 j4 反向映射（sign=-1）。换 mirror profile 时必须核对 sign/hold_joints 语义。
 - 200Hz是软件目标频率，不是硬实时保证；当前系统是否授予RT权限必须另行配置验证。
 
 ## 来源与保护
 
-CAD来源及SHA256在描述包 `SOURCE_MANIFEST.json`；历史配置只读快照在 `docs/reference_legacy_config.yaml`，不会被launch加载。原从臂固件未复制、未改动，仍使用兼容CRC16协议；它需要单独验收。
+CAD来源及SHA256在描述包 `SOURCE_MANIFEST.json`；历史配置只读快照在 `docs/reference_legacy_config.yaml`，不会被launch加载。`follower_fw` 是本仓库内独立维护的从臂固件（相对初始导入已改动：j3 重分配到 CAN2、软件零位按 2026-12-17 报告重标、测试增益 kp=40/kd=1.5），协议仍为兼容 CRC16 查询应答版，需单独验收；USB零位验证版完整归档在 `backups/`。
 
 不要同时运行原项目的硬件控制/可视化采集脚本。新主控设备锁能约束合作进程，不能阻止不遵守锁的旧程序，串口exclusive也不能替代操作规范。

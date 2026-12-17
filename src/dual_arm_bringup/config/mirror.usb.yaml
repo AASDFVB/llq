@@ -1,3 +1,7 @@
+# DEPRECATED (2026-12-17): the current follower firmware no longer provides USB
+# control (wireless UART only). This profile matches only the archived USB zero
+# firmware. Kept for historical reference; note its mirror_sign has j4=+1 while
+# mirror.wireless.yaml uses j4=-1 -- do NOT reuse these values blindly.
 # Native USB CDC seven-axis follower. Explicit port required; no auto-enable.
 # USB firmware identity: cafe:4001. Baud is a CDC line-coding hint, not USB rate.
 mirror_node:

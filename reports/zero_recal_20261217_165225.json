@@ -1,0 +1,43 @@
+{
+ "captured_at": "2026-12-17 16:52:25",
+ "scope": "leader + follower zero recalibration (SocketCAN zero-MIT + serial STATUS)",
+ "leader_raw_q_motor_rad": {
+  "j0": -0.000575,
+  "j1": -0.089164,
+  "j2": -0.051965,
+  "j3": -1.521927,
+  "j4": 0.2836,
+  "j5": -1.58022,
+  "j6": -0.157044
+ },
+ "leader_new_offset": {
+  "j0": 0.000575,
+  "j1": 0.089164,
+  "j2": 0.051965,
+  "j3": 1.521927,
+  "j4": -0.2836,
+  "j5": 1.58022,
+  "j6": 0.157044
+ },
+ "follower_q_measured_rad": {
+  "j0": -0.012655,
+  "j1": -0.005368,
+  "j2": -0.0372,
+  "j3": 0.956454,
+  "j4": -0.011888,
+  "j5": -0.008052,
+  "j6": 0.129239
+ },
+ "follower_new_offset": {
+  "j0": -0.027133,
+  "j1": 0.008245,
+  "j2": -0.682346,
+  "j3": -1.261146,
+  "j4": -0.037008,
+  "j5": 2.982686,
+  "j6": 2.823917
+ },
+ "formula": "leader offset=-direction*scale*q_motor; follower offset=old_offset-q_measured",
+ "leader_motors": "disabled (err=0) during capture",
+ "note": "operator confirmed both arms at URDF zero pose"
+}

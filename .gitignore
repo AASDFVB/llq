@@ -5,7 +5,12 @@ __pycache__/
 .pytest_cache/
 *.pyc
 # Local diagnostics and backups (not source deliverables)
-reports/
+# Calibration evidence is re-included: config.c / leader profiles cite these files.
+reports/*
+!reports/zero_recal_*.json
+!reports/follower_recal_*.json
+!reports/follower_uart_first_fault_validation.md
+!reports/follower_uart_rx_probe_20261216_035459.json
 backups/
 
 # Credentials and editor/local environment files
