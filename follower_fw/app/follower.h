@@ -6,14 +6,15 @@
 #define AXES 7
 #define CONTROL_MS 2u
 #define FEEDBACK_MS 80u
-#define TARGET_MS 300u
-#define COMM_MS 400u
+#define TARGET_MS 1000u
+#define COMM_MS 1000u
 #define ENABLE_MS 240u
 
 typedef struct {
     uint8_t bus, id, master;
     const char *model;
     float pmax, vmax, tmax, ratio, direction, offset, qmin, qmax, speed;
+    float kp, kd; /* MIT motor-side gains (kp: N.m/rad, kd: N.m/(rad/s)) */
 } axis_config_t;
 extern const axis_config_t axis_config[AXES];
 typedef struct {
@@ -35,6 +36,9 @@ typedef struct {
     uint32_t now, last_frame, last_target, last_control, last_status, enable_start, phase_start;
     uint8_t state, reason, flags, enabled, pending_mask, pending_seq, phase, last_seq;
     bool stopped, tx_fault;
+    uint8_t reg_motor, reg_id, reg_seq; /* pending register read */
+    uint32_t reg_deadline, reg_value;
+    bool reg_ready;
 } follower_t;
 void follower_init(follower_t *f, follower_io_t io, uint32_t now);
 void follower_receive(follower_t *f, uint8_t byte, uint32_t now);

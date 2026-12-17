@@ -10,7 +10,7 @@ static bool fail;
 static bool can(uint8_t b, uint16_t id, const uint8_t*d)
 {
     assert(b == 1||b == 2);
-    assert(id == 0x7ff||(id >= 0x101&&id <= 0x107));
+    assert(id == 0x7ff||(id >= 1&&id <= 7));
     if (id == 0x7ff)
     {
         assert(d[2] == 0xcc);
@@ -45,8 +45,18 @@ static void feedback(follower_t*f, uint32_t t, uint8_t err)
 {
     for (int i = 0; i < 7; i++)
     {
+        /* Encode the configured zero as the raw position this synthetic feedback
+         * reports, so a zero-offset change cannot push the test itself out of
+         * range (the status/limit assertions then only test firmware logic). */
+        const axis_config_t*c = &axis_config[i];
+        const float motor = c->direction * c->ratio * (0.0f - c->offset);
+        const uint32_t code = (uint32_t)lrintf((motor / c->pmax + 1.0f) * 0.5f * 65535.0f);
         uint8_t d[8] = {
-            (uint8_t)((err << 4) | (i + 1)), 0x80, 0, 0x80, 0, 0, 25, 30
+            (uint8_t)((err << 4) | (i + 1)),
+            (uint8_t)(code >> 8), (uint8_t)code,
+            0x80,
+            0,
+            0, 25, 30
         };
         follower_feedback(f, axis_config[i].bus, 0x11 + i, d, 8, t);
     }
@@ -120,7 +130,7 @@ int main(void)
     follower_tick(&f, 90);
     assert(f.state == 3&&f.reason == 4&&f.enabled == 0);
     enabled(&f);
-    for (uint32_t t = 8; t <= 408; t += 2)
+    for (uint32_t t = 8; t <= 1008; t += 2)
     {
         feedback(&f, t, 1);
         follower_tick(&f, t);
@@ -132,7 +142,7 @@ int main(void)
         sp_put_f32(p + 1 + i * 4, .1f);
     }
     cmd(&f, 1, p, 29, 7);
-    for (uint32_t t = 8; t <= 310; t += 2)
+    for (uint32_t t = 8; t <= 1020; t += 2)
     {
         feedback(&f, t, 1);
         if (t % 50 == 0)

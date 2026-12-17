@@ -161,7 +161,7 @@ def main(args=None):
             # A stopped STATUS may be used only to request RESET_STOP, never as
             # a healthy sample. Local reset waits for ACK AND a new healthy STATUS.
             candidate = replace(raw, state=0, stop_reason=0) if raw is not None else None
-            recoverable = raw is not None and raw.state in (0, 1, 2, 3) and raw.stop_reason in (0, 1, 2, 3)
+            recoverable = raw is not None and raw.state in (0, 1, 2, 3) and raw.stop_reason in (0, 1, 2, 3, 4)
             if (self.reset_transaction is not None or not recoverable or
                     not self.core._leader_ok(self.core.leader, now) or
                     not self.core._follower_ok(candidate, now)):

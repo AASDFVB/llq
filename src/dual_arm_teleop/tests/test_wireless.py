@@ -51,13 +51,13 @@ def test_wireless_bad_status_latches_handshake_failure(payload):
     with pytest.raises(LinkError): link.command(CMD_ENABLE)
 
 
-def test_wireless_timeout_no_control_or_probe_retries():
+def test_wireless_timeout_reprobes_at_status_rate_but_no_controls():
     clock, io = Clock(), Transport()
     link = SerialFollowerLink(clock=clock, transport=io, follower_transport='wireless_uart')
     link.poll()
     clock.advance(.2)
     link.poll()
-    assert len(frames(io)) == 1
+    assert len(frames(io)) == 2  # re-probe at status rate, not a single fire-and-forget
     clock.advance(.8)
     with pytest.raises(LinkError, match='timeout'): link.poll()
     with pytest.raises(LinkError): link.command(CMD_ESTOP)

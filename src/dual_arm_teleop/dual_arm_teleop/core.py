@@ -75,9 +75,9 @@ class MirrorCore:
         settings = (leader_timeout, follower_timeout, max_velocity, max_step, align_tolerance, align_timeout)
         if any(not math.isfinite(x) or x <= 0 for x in settings):
             raise ValueError('invalid safety settings')
-        self.leader_timeout, self.follower_timeout = leader_timeout, min(.2, follower_timeout)
-        self.max_velocity, self.max_step = min(.25, max_velocity), min(.005, max_step)
-        self.align_tolerance, self.align_timeout = min(.03, align_tolerance), min(30., align_timeout)
+        self.leader_timeout, self.follower_timeout = leader_timeout, min(2.0, follower_timeout)
+        self.max_velocity, self.max_step = min(.25, max_velocity), min(.05, max_step)
+        self.align_tolerance, self.align_timeout = min(.5, align_tolerance), min(3600., align_timeout)
         self.state, self.reason = self.IDLE, ''
         self.first_stop = None
         self.leader: Optional[LeaderSample] = None

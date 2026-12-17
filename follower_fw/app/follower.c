@@ -11,12 +11,42 @@ static bool valid_config(int i)
     return isfinite(c->pmax)&&c->pmax > 0&&isfinite(c->vmax)&&c->vmax > 0&&isfinite(c->tmax)&&
            c->tmax > 0&&isfinite(c->qmin)&&isfinite(c->qmax)&&isfinite(c->speed)&&
            isfinite(c->ratio)&&c->ratio > 0 && fabsf(c->direction) == 1 && isfinite(c->offset)&&
+           isfinite(c->kp)&&c->kp >= 0&&c->kp <= 500&&isfinite(c->kd)&&c->kd >= 0&&c->kd <= 5&&
            c->speed > 0 && c->speed * c->ratio <= c->vmax && c->qmin < c->qmax;
+}
+static uint32_t mit_q(float x, float lo, float hi, unsigned bits)
+{
+    if (!isfinite(x))
+    {
+        x = 0;
+    }
+    if (x < lo)
+    {
+        x = lo;
+    }
+    if (x > hi)
+    {
+        x = hi;
+    }
+    return (uint32_t)((x - lo) / (hi - lo) * (float)((1u << bits) - 1));
+}
+static void mit_pack(uint8_t*d, float p, float v, float kp, float kd, float tau, const axis_config_t*c)
+{
+    uint32_t a = mit_q(p, -c->pmax, c->pmax, 16);
+    uint32_t b = mit_q(v, -c->vmax, c->vmax, 12);
+    uint32_t k = mit_q(kp, 0.0f, 500.0f, 12);
+    uint32_t dd = mit_q(kd, 0.0f, 5.0f, 12);
+    uint32_t e = mit_q(tau, -c->tmax, c->tmax, 12);
+    d[0] = (uint8_t)(a >> 8); d[1] = (uint8_t)a;
+    d[2] = (uint8_t)(b >> 4); d[3] = (uint8_t)((b << 4) | (k >> 8));
+    d[4] = (uint8_t)k;
+    d[5] = (uint8_t)(dd >> 4); d[6] = (uint8_t)((dd << 4) | (e >> 8));
+    d[7] = (uint8_t)e;
 }
 static bool send_can(follower_t*f, int i, const uint8_t*d)
 {
     const axis_config_t*c = &axis_config[i];
-    bool ok = f->io.can_send(c->bus, 0x100u + c->id, d);
+    bool ok = f->io.can_send(c->bus, c->id, d);
     if (!ok)
     {
         f->tx_fault = true;
@@ -43,6 +73,18 @@ static void reply(follower_t*f, uint8_t cmd, uint8_t seq, uint8_t err)
     };
     sp_build(b, err?RSP_NACK:RSP_ACK, seq, p, 2);
     if (!f->io.serial_send(b, 8))
+    {
+        f->tx_fault = true;
+    }
+}
+static void register_reply(follower_t*f, uint8_t motor, uint8_t reg, uint32_t value)
+{
+    uint8_t b[12], p[6];
+    p[0] = motor; p[1] = reg;
+    p[2] = (uint8_t)value; p[3] = (uint8_t)(value >> 8);
+    p[4] = (uint8_t)(value >> 16); p[5] = (uint8_t)(value >> 24);
+    sp_build(b, RSP_REGISTER, f->reg_seq, p, 6);
+    if (!f->io.serial_send(b, 12))
     {
         f->tx_fault = true;
     }
@@ -138,6 +180,52 @@ static void handle(follower_t*f)
         reply(f, cmd, seq, err);
         return;
     }
+    if (cmd == CMD_READ_REGISTER)
+    {
+        uint8_t motor = n?p[0]:0, reg = n > 1?p[1]:0;
+        int bus = 0;
+        if (n != 2)
+        {
+            err = 1;
+        }
+        else if (motor < 1||motor > AXES)
+        {
+            err = 2;
+        }
+        else
+        {
+            for (int i = 0; i < AXES; i++)
+            {
+                if (axis_config[i].id == motor)
+                {
+                    bus = axis_config[i].bus;
+                }
+            }
+            if (!bus)
+            {
+                err = 2;
+            }
+            else
+            {
+                uint8_t d[8] = {
+                    motor, 0, 0x33, reg, 0, 0, 0, 0
+                };
+                if (!f->io.can_send((uint8_t)bus, 0x7ff, d))
+                {
+                    err = 4;
+                }
+                else
+                {
+                    f->reg_motor = motor; f->reg_id = reg; f->reg_seq = seq;
+                    f->reg_deadline = f->now + 60u; f->reg_ready = false;
+                    f->last_frame = f->now;
+                    return; /* async: RSP_REGISTER sent from follower_tick when reply arrives */
+                }
+            }
+        }
+        reply(f, cmd, seq, err);
+        return;
+    }
     if (cmd == CMD_ESTOP)
     {
         if (n)
@@ -229,7 +317,7 @@ static void handle(follower_t*f)
                 }
             }
             if (!err)
-            {                                                                                                                                                                               /* FC in POS-VEL address space, no unanchored POS-VEL target. */
+            {                                                                                                                                                                               /* FC in MIT address space, no unanchored MIT target. */
                 f->pending_mask = mask;
                 f->pending_seq = seq;
                 f->phase = 1;
@@ -313,6 +401,11 @@ void follower_feedback(follower_t*f,
     {
         return;
     }
+    if (f->reg_id != 0&&id == 0x10u + f->reg_motor&&d[2] == 0x33&&d[3] == f->reg_id&&(d[0] & 15) == f->reg_motor&&!f->reg_ready)
+    {
+        f->reg_value = (uint32_t)d[4] | ((uint32_t)d[5] << 8) | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24);
+        f->reg_ready = true;
+    }
     for (int i = 0; i < AXES; i++)
     {
         const axis_config_t*c = &axis_config[i];
@@ -342,6 +435,15 @@ void follower_tick(follower_t*f, uint32_t now)
         return;
     }
     f->last_control = now;
+    if (f->reg_id != 0)
+    {
+        if (f->reg_ready || (int32_t)(now - f->reg_deadline) >= 0)
+        {
+            register_reply(f, f->reg_motor, f->reg_id, f->reg_ready ? f->reg_value : 0u);
+            f->reg_id = 0;
+            f->reg_ready = false;
+        }
+    }
     if (f->phase)
     {
         bool ready = true, bad = false;
@@ -373,8 +475,8 @@ void follower_tick(follower_t*f, uint32_t now)
                     const axis_config_t*c = &axis_config[i];
                     uint8_t d[8];
                     f->axis[i].goal = f->axis[i].command = f->axis[i].q;
-                    sp_put_f32(d, c->direction * c->ratio * (f->axis[i].q - c->offset));
-                    sp_put_f32(d + 4, c->speed * c->ratio);
+                    mit_pack(d, c->direction * c->ratio * (f->axis[i].q - c->offset),
+                             0.0f, 0.0f, 0.0f, 0.0f, c);
                     send_can(f, i, d);
                     f->axis[i].seen = false;
                 }
@@ -479,10 +581,8 @@ void follower_tick(follower_t*f, uint32_t now)
                 a->command += fmaxf(-step, fminf(step, delta));
             }
             float motor = c->direction * c->ratio * (a->command - c->offset);
-            float speed = c->speed * c->ratio;
             uint8_t d[8];
-            sp_put_f32(d, motor);
-            sp_put_f32(d + 4, speed);
+            mit_pack(d, motor, 0.0f, c->kp, c->kd, 0.0f, c);
             if (!send_can(f, i, d))
             {
                 stop(f, 4);

@@ -24,6 +24,7 @@ enum {
     CMD_RESET_STOP = 0x07,
     CMD_GET_STATUS = 0x08,
     CMD_SET_OFFSETS = 0x09,
+    CMD_READ_REGISTER = 0x0A,
 };
 
 /* C 板 → PC */
@@ -32,6 +33,7 @@ enum {
     RSP_ACK = 0x82,
     RSP_NACK = 0x83,
     RSP_INFO = 0x84,
+    RSP_REGISTER = 0x85,
 };
 
 /* 错误码 */

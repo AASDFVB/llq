@@ -176,13 +176,14 @@ class SerialFollowerLink:
                 del self.pending[key]
             raise LinkError(f'control ACK timeout: {expired}; no retry')
         if now - self.last_request >= self.status_period - 1e-9:
-            # Keep a single probe outstanding until verified. No mutating command
-            # (including ESTOP) is permitted before protocol identification.
-            if self.verified or self.handshake_request is None:
-                key = self._send(CMD_GET_STATUS)  # GET_STATUS ACK is not identity proof
-                if not self.verified:
-                    self.handshake_request = key
-                self.last_request = now
+            # Poll GET_STATUS at the status rate until verified, so a single lost
+            # radio reply cannot permanently latch the handshake. No mutating
+            # command (including ESTOP) is permitted before protocol identification.
+            # Each re-probe uses a fresh seq, so a late reply to an older probe is ignored.
+            key = self._send(CMD_GET_STATUS)  # GET_STATUS ACK is not identity proof
+            if not self.verified:
+                self.handshake_request = key
+            self.last_request = now
         return samples
 
     def close(self):
