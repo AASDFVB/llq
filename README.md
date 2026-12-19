@@ -1,5 +1,22 @@
 # LLQ：解耦的七轴双臂遥操作（ROS 2 Jazzy）
 
+## 三个独立分区（当前目录）
+
+```text
+llq/
+├── leader_ws/       主臂 ROS 2：src、config、tools、build、install、log
+├── follower_fw/     C 板固件：app、bsp、vendor、tests、Makefile
+├── follower_ws/     从臂 ROS 2：URDF/重力计算验证骨架，等待模型
+├── docs/            总体与操作说明
+├── reports/         标定与测试证据
+└── backups/         历史备份（不参与构建）
+```
+
+主臂和从臂工作空间分别构建、分别 source，不要同时加载二者来控制同一设备。
+根目录 `src/config/tools/build/install/log` 暂为主臂工作空间的兼容链接，旧命令仍可使用；新操作优先进入对应工作空间。
+原桌面的 `follower_gravity_ws` 保留为 `follower_ws` 的兼容链接。
+旧构建产物已归档，不能作为本次新目录的构建结果。详细入口见 `docs/工作空间分区.md`。
+
 独立新项目。参考原七轴系统和六轴 ROS 实现，但不修改它们。默认仅运行模拟硬件；真机标定和精度未在本轮验证。
 
 ## 当前启动策略
@@ -16,6 +33,7 @@
 
 - [主臂重力补偿首次故障诊断](<docs/主臂重力补偿故障诊断.md>)：整臂突然掉力时区分控制器首因与后续硬件锁停，不取消保护。
 - [仅主臂启动](<docs/仅主臂启动.md>)：独立 `tools/llq leader` 入口，不需要从臂串口；含完整命令和先决条件。
+- [从臂自动回零](<docs/从臂自动回零.md>)：`/mirror_node/home` 关节空间最小 jerk 回软件零点。
 
 - [命令行与重力补偿调参](docs/命令行与重力补偿调参.md)：按顺序列出编译、模拟、状态观察、主臂kp/kd与从臂跟随、参数修改、真机启停命令及解释。
 - [真机验收](docs/COMMISSIONING.md) · [验证记录](docs/VALIDATION.md)

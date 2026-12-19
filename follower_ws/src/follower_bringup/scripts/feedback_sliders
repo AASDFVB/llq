@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Read-only feedback panel: no publishers, CAN access or control clients."""
+import math
+import signal
+import sys
+import time
+import rclpy
+from sensor_msgs.msg import JointState
+from PyQt5 import QtCore, QtWidgets
+
+
+def main():
+    rclpy.init()
+    node = rclpy.create_node('follower_feedback_sliders')
+    app = QtWidgets.QApplication(sys.argv)
+    window = QtWidgets.QWidget()
+    window.setWindowTitle('从臂真机反馈滑块（只读，不使能）')
+    window.resize(760, 350)
+    grid = QtWidgets.QGridLayout(window)
+    rows = {}
+    for i, name in enumerate([f'J{x}' for x in range(6)]+['J6L', 'J6R']):
+        finger = name in ('J6L', 'J6R')
+        scale = 1000000 if finger else 1000
+        limits = ((-.058, 0.) if name == 'J6L' else (0., .058)) if finger else (-6.38, 6.38)
+        grid.addWidget(QtWidgets.QLabel(name), i, 0)
+        grid.addWidget(QtWidgets.QLabel(f'{limits[0]:g}'), i, 1)
+        slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        slider.setRange(round(limits[0]*scale), round(limits[1]*scale))
+        slider.setEnabled(False)
+        grid.addWidget(slider, i, 2)
+        grid.addWidget(QtWidgets.QLabel(f'{limits[1]:g}'), i, 3)
+        label = QtWidgets.QLabel('等待反馈')
+        label.setMinimumWidth(170)
+        grid.addWidget(label, i, 4)
+        rows[name] = slider, label, scale, finger
+    status = QtWidgets.QLabel('等待 /follower_display/joint_states')
+    grid.addWidget(status, 8, 0, 1, 5)
+    grid.addWidget(QtWidgets.QLabel('角度范围±6.38 rad；夹爪单位m。J0圈数未在显示端校正，勿据此转动实物。'), 9, 0, 1, 5)
+    last = [0.]
+
+    def receive(msg):
+        if len(msg.name) != len(msg.position) or len(set(msg.name)) != len(msg.name):
+            return
+        values = dict(zip(msg.name, msg.position))
+        if not all(n in values and math.isfinite(values[n]) for n in rows):
+            return
+        for name, (slider, label, scale, finger) in rows.items():
+            q = values[name]
+            slider.setValue(round(q*scale))
+            label.setText(f'{q:+.6f} m ({q*1000:+.2f} mm)' if finger else f'{q:+.4f} rad ({math.degrees(q):+.2f}°)')
+        last[0] = time.monotonic()
+
+    node.create_subscription(JointState, '/follower_display/joint_states', receive, 10)
+    def tick():
+        rclpy.spin_once(node, timeout_sec=0.)
+        age = time.monotonic()-last[0] if last[0] else None
+        status.setText('无新鲜反馈，显示值已冻结' if age is None or age > .5 else f'只读反馈正常，接收年龄 {age:.2f}s')
+    timer = QtCore.QTimer()
+    timer.timeout.connect(tick)
+    timer.start(20)
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+    signal.signal(signal.SIGTERM, lambda *_: app.quit())
+    window.show()
+    try:
+        app.exec_()
+    finally:
+        timer.stop()
+        node.destroy_node()
+        if rclpy.ok(): rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

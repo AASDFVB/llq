@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Register-read-only visualization: no MIT, FC/FD/FE/FB, writes or control authority."""
+import math
+import socket
+import struct
+import time
+from pathlib import Path
+
+import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from sensor_msgs.msg import JointState
+from follower_gravity.gripper import finger_positions
+
+
+def main():
+    rclpy.init()
+    node = rclpy.create_node('feedback_display')
+    profile = node.declare_parameter('profile', str(Path(get_package_share_directory(
+        'follower_bringup')) / 'config/feedback_zero.yaml')).value
+    cfg = yaml.safe_load(Path(profile).read_text())
+    axes = cfg.get('axes', cfg.get('joints'))
+    pub = node.create_publisher(JointState, 'joint_states', 10)
+    bus = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
+    bus.bind((cfg['device'],))
+
+    def query(axis):
+        mid = axis['motor_id']
+        payload = bytes([mid, 0, 0x33, 0x51, 0, 0, 0, 0])
+        bus.send(struct.pack('=IB3x8s', 0x7ff, 8, payload))
+        deadline = time.monotonic() + .05
+        while (remaining := deadline - time.monotonic()) > 0:
+            bus.settimeout(remaining)
+            try:
+                cid, size, data = struct.unpack('=IB3x8s', bus.recv(16))
+            except socket.timeout:
+                return None
+            if (cid == axis['feedback_id'] and size == 8 and data[0] & 15 == mid
+                    and data[2:4] == payload[2:4]):
+                raw = struct.unpack('<f', data[4:])[0]
+                if math.isfinite(raw):
+                    return raw
+        return None
+
+    node.get_logger().info('Display only: XOUT register reads; no enable, MIT or register writes')
+    try:
+        while rclpy.ok():
+            start = time.monotonic()
+            # Conservative batch source time: don't relabel slow readback as fresh.
+            stamp = node.get_clock().now().to_msg()
+            raw_positions = [query(axis) for axis in axes]
+            if all(q is not None for q in raw_positions) and time.monotonic() - start <= .2:
+                names, positions = [], []
+                try:
+                    for axis, raw in zip(axes, raw_positions):
+                        if axis['name'] == 'J6' and 'gripper' in cfg:
+                            names.extend(['J6L', 'J6R'])
+                            positions.extend(finger_positions(raw, cfg['gripper']))
+                        else:
+                            names.append(axis['name'])
+                            positions.append(raw/(axis['direction']*axis['ratio'])+axis['offset'])
+                except ValueError as exc:
+                    node.get_logger().warning(str(exc))
+                    time.sleep(.1)
+                    continue
+                msg = JointState()
+                msg.header.stamp = stamp
+                msg.name = names
+                msg.position = positions
+                pub.publish(msg)
+            else:
+                node.get_logger().warning('Incomplete readback: not publishing cached/fake positions')
+            rclpy.spin_once(node, timeout_sec=0)
+            time.sleep(max(0, .1 - (time.monotonic() - start)))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        bus.close()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

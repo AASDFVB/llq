@@ -1,0 +1,7 @@
+# One axis per request. J0..J5: rad; J6L: metres (0 closed, -0.058 open).
+string joint_name
+float64 target
+---
+# Acceptance is not motion completion. Observe control_status.jog_state.
+bool accepted
+string reason

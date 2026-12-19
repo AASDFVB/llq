@@ -1,0 +1,82 @@
+# 普通profile，格式参考主臂；不是ROS --params-file。通过gravity.launch.py加载。
+# 无kp/kd控制输出；J6仅显示，未建模，禁止用于力矩输出。
+transport: socketcan_readonly
+device: can0
+input_topic: /follower_display/joint_states
+feedback_timeout: 0.5
+model: follower.urdf
+gravity_vector:
+- 0.0
+- 0.0
+- -9.81
+gripper_position: 0.0
+joints:
+- name: J0
+  motor_id: 1
+  feedback_id: 17
+  direction: 1.0
+  ratio: 2.0
+  offset: 0.0066009461879730225
+  modeled: true
+  effort_limit: 3.5
+- name: J1
+  motor_id: 2
+  feedback_id: 18
+  direction: 1.0
+  ratio: 1.0
+  offset: -0.0015339851379394531
+  modeled: true
+  effort_limit: 40.0
+- name: J2
+  motor_id: 3
+  feedback_id: 19
+  direction: 1.0
+  ratio: 2.0
+  offset: -0.9521118998527527
+  modeled: true
+  effort_limit: 12.0
+- name: J3
+  motor_id: 4
+  feedback_id: 20
+  direction: 1.0
+  ratio: 1.0
+  offset: 1.0862047672271729
+  modeled: true
+  effort_limit: 12.0
+- name: J4
+  motor_id: 5
+  feedback_id: 21
+  direction: -1.0
+  ratio: 1.0
+  offset: 0.0245436429977417
+  modeled: true
+  effort_limit: 12.0
+- name: J5
+  motor_id: 6
+  feedback_id: 22
+  direction: -1.0
+  ratio: 1.0
+  offset: 0.17673170566558838
+  modeled: true
+  effort_limit: 10.0
+- name: J6
+  motor_id: 7
+  feedback_id: 23
+  direction: 1.0
+  ratio: 1.0
+  offset: -1.8453788757324219
+  modeled: false
+controller:
+  gravity_gains:
+  - 0.0
+  - 0.5
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+scope: estimate_only_no_motor_output
+gripper:
+  closed_xout: 1.856117
+  open_xout: -1.176564
+  finger_travel: 0.058
+  mapping: linear_display_only

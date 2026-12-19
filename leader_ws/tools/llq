@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Source paths relative to this checkout, never start hardware by default.
+set -euo pipefail
+SCRIPT="$(readlink -f -- "${BASH_SOURCE[0]}")"
+ROOT="$(cd -- "$(dirname -- "$SCRIPT")/.." && pwd)"
+MODE="${1:-help}"
+[ "$#" -eq 0 ] || shift
+set +u
+source /opt/ros/jazzy/setup.bash
+set -u
+case "$MODE" in
+  build)
+    colcon --log-base "$ROOT/log" build --base-paths "$ROOT/src" --build-base "$ROOT/build" --install-base "$ROOT/install" --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo "$@"
+    ;;
+  test|mock|display|smoke|hardware|leader)
+    if [ ! -f "$ROOT/install/setup.bash" ]; then printf '请先运行 tools/llq build\n' >&2; exit 2; fi
+    set +u; source "$ROOT/install/setup.bash"; set -u
+    case "$MODE" in
+      test) colcon --log-base "$ROOT/log" test --base-paths "$ROOT/src" --build-base "$ROOT/build" --install-base "$ROOT/install" --event-handlers console_direct+ "$@"; colcon test-result --test-result-base "$ROOT/build" --verbose ;;
+      mock) exec ros2 launch dual_arm_bringup mock.launch.py "$@" ;;
+      display) exec ros2 launch dual_arm_bringup display.launch.py "$@" ;;
+      smoke) exec python3 "$ROOT/tools/mock_smoke.py" "$@" ;;
+      leader)
+        printf '仅主臂：无需从臂串口；硬件和控制器均不自动使能，停用时发送失能。\n' >&2
+        exec ros2 launch dual_arm_bringup leader.launch.py "$@" ;;
+      hardware)
+        printf '真机不会自动使能；必须提供主臂profile和明确从臂设备，无线请选mirror.wireless.yaml。\n' >&2
+        exec ros2 launch dual_arm_bringup teleop.launch.py "$@" ;;
+    esac
+    ;;
+  *) printf 'LLQ: tools/llq {build|test|mock|display|smoke|leader|hardware}\n默认不访问硬件。mock可加 rviz:=true。\n' ;;
+esac

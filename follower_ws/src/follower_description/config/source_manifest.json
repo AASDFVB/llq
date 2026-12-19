@@ -1,0 +1,16 @@
+{
+  "source": "/home/ubuntu-24-04/Desktop/V3.1.2_CNC_测试架_URDF/V3.1.2_CNC_测试架_URDF",
+  "source_urdf_sha256": "244e7bcf88ad42bec83dab1e506df4b291fa81da534b079657fd2f3a95a07620",
+  "change": "Only package URI prefix replaced; geometry, joints and inertial data unchanged.",
+  "meshes": {
+    "j4_Link.STL": "d02924efde3c606ca2a5e7e3c3118d15af6be063ef56fd776ca970317b174ac7",
+    "j5_Link.STL": "ee8fe5a38761d403a3cd139cddfb751a990e8b2c23faf3e60eb02b9052bda060",
+    "j2_Link.STL": "cd5d6e7c86c575602989f7a93f1598ebea5dbb0dfd637df56a47a4f6b896c4e6",
+    "base_link.STL": "32c4366fed28b06d66ab0fb8958750c06378d084b8b5182545b83024eff15f95",
+    "j6_r_Link.STL": "bb0780d38781c6b2ee346abb2e5fb055127e9e919a37f647db95d61729f94636",
+    "j1_Link.STL": "848e98e309979fb439e74b7fed8a6d0f4cd3a7a4ae3833131b8f5d447f5d884e",
+    "j6_l_Link.STL": "01eff69e7450295ec7e75fc25c2b2e781a394e5c12644ee4450928624bb77f1c",
+    "j3_Link.STL": "9d1a434610acfce277bdfc26e674ca52a5f95998132a60b89e63f53e965d1356",
+    "j0_Link.STL": "df4c8a45af5f69f0a5edbe3017cb11b74e74a88cdb8331a02805455596f779f1"
+  }
+}

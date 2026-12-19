@@ -1,0 +1,63 @@
+{
+ "captured_at": "2026-12-17 21:42:00",
+ "scope": "leader + follower zero recalibration at operator-confirmed URDF zero pose",
+ "leader_q_joint_rad": {
+  "j0": 0.0014254306,
+  "j1": 0.0008466239,
+  "j2": 0.0366692952,
+  "j3": 0.0971243,
+  "j4": -0.0291850834,
+  "j5": -0.0217904767,
+  "j6": -0.0480376464
+ },
+ "leader_raw_q_motor_rad": {
+  "j0": 0.0008504306000000001,
+  "j1": -0.0883173761,
+  "j2": -0.015295704799999997,
+  "j3": -1.4248027,
+  "j4": 0.25441491660000004,
+  "j5": -1.6020104766999999,
+  "j6": -0.20508164639999998
+ },
+ "leader_new_offset": {
+  "j0": -0.00085,
+  "j1": 0.088317,
+  "j2": 0.015296,
+  "j3": 1.424803,
+  "j4": -0.254415,
+  "j5": 1.60201,
+  "j6": 0.205082
+ },
+ "follower_q_measured_rad": {
+  "j0": -0.001725,
+  "j1": -0.005751,
+  "j2": -0.072864,
+  "j3": -0.091657,
+  "j4": -0.016106,
+  "j5": -0.063278,
+  "j6": -6.082613
+ },
+ "follower_old_offset": {
+  "j0": -0.000671,
+  "j1": 0.008246,
+  "j2": -0.808901,
+  "j3": 2.051543,
+  "j4": -0.048128,
+  "j5": 2.955841,
+  "j6": -3.384485
+ },
+ "follower_new_offset": {
+  "j0": 0.001054,
+  "j1": 0.013997,
+  "j2": -0.736037,
+  "j3": 2.1432,
+  "j4": -0.032022,
+  "j5": 3.019119,
+  "j6": 2.698128
+ },
+ "formula": "leader offset=-direction*scale*q_motor (equiv old_offset-q_joint); follower offset=old_offset-q_measured",
+ "leader_motors": "disabled (err=0) during capture",
+ "follower_state": "state=0 disabled, all_disabled=true during capture",
+ "note": "Both arms held stationary at the same operator-confirmed URDF zero pose. Median over stable samples; spans <=0.0004 rad.",
+ "gains": "follower kp=60, kd=2 applied in the same firmware build"
+}

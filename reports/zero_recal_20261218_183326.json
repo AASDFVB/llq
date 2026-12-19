@@ -1,0 +1,27 @@
+{
+ "captured_at": "2026-12-18 18:33:26",
+ "scope": "leader zero recalibration at operator-confirmed URDF zero pose",
+ "method": "disabled-state zero-MIT feedback readback (SocketCAN), 651 frames per axis, error code 0",
+ "leader_raw_q_motor_rad": {
+  "j0": -0.006328,
+  "j1": -0.088014,
+  "j2": -0.030105,
+  "j3": -1.521544,
+  "j4": 0.145539,
+  "j5": -1.390003,
+  "j6": -0.455409
+ },
+ "leader_new_offset": {
+  "j0": 0.006328,
+  "j1": 0.088014,
+  "j2": 0.030105,
+  "j3": 1.521544,
+  "j4": -0.145539,
+  "j5": 1.390003,
+  "j6": 0.455409
+ },
+ "span_rad": "<=0.000384 per axis",
+ "formula": "offset=-direction*scale*q_motor",
+ "note": "Operator confirmed arm at the zero pose before capture; both leader configs written.",
+ "previous_report": "reports/zero_recal_20261217_214200.json"
+}

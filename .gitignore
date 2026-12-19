@@ -1,6 +1,10 @@
 build/
 install/
 log/
+# Generated compatibility symlinks at the repository root are local only.
+/build
+/install
+/log
 __pycache__/
 .pytest_cache/
 *.pyc
