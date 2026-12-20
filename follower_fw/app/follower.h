@@ -3,6 +3,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "serial_protocol.h"
+#include "gravity_control.h"
+#include "local_key.h"
+#include "gravity_preflight.h"
+#include "gravity_home.h"
+#include "gravity_gripper.h"
 #define AXES 7
 #define CONTROL_MS 2u
 #define FEEDBACK_MS 80u
@@ -18,7 +23,7 @@ typedef struct {
 } axis_config_t;
 extern const axis_config_t axis_config[AXES];
 typedef struct {
-    float q, dq, tau, command, goal;
+    float q, dq, tau, command, goal, raw_pm, raw_dq, gravity_hold_pm;
     uint32_t feedback_ms;
     uint8_t error;
     int8_t temperature;
@@ -39,6 +44,14 @@ typedef struct {
     uint8_t reg_motor, reg_id, reg_seq; /* pending register read */
     uint32_t reg_deadline, reg_value;
     bool reg_ready;
+    bool gravity_mode;
+    bool local_enable, status_seen;
+    local_key_t key;
+    gravity_control_t gravity;
+    gravity_home_t home;
+    gravity_gripper_t gripper;
+    gravity_preflight_t preflight;
+    bool checking;
 } follower_t;
 void follower_init(follower_t *f, follower_io_t io, uint32_t now);
 void follower_receive(follower_t *f, uint8_t byte, uint32_t now);
@@ -49,6 +62,7 @@ void follower_feedback(follower_t *f,
                        uint8_t len,
                        uint32_t now);
 void follower_tick(follower_t *f, uint32_t now);
+void follower_key_sample(follower_t *f, bool pressed, uint32_t now);
 void follower_transport_fault(follower_t *f);
 void follower_status(const follower_t *f, uint8_t out[66]);
 #endif

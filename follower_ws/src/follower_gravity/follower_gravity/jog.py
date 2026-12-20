@@ -13,7 +13,7 @@ class Jog:
                 raise ValueError('Invalid jog '+key)
         if cfg['max_velocity']>.15 or cfg['max_gripper_velocity']>.03:
             raise ValueError('Jog speed exceeds conservative admission')
-        if cfg['max_step']>.5 or cfg['gripper_max_step']>.01:
+        if cfg['max_step']>math.pi/3+1e-12 or cfg['gripper_max_step']>.01:
             raise ValueError('Jog cumulative distance exceeds admission')
         duration_limit=cfg.get('max_duration',15.)
         if not math.isfinite(duration_limit) or not 0<duration_limit<=30:
@@ -23,18 +23,21 @@ class Jog:
             if len(values)!=6 or any(not math.isfinite(x) or not 0<=x/a['ratio']**2<=cap
                                      for x,a in zip(values,axes)):
                 raise ValueError('Invalid six-axis jog '+key)
-        if not 0<cfg['gripper_kp']<=30 or not 0<=cfg['gripper_kd']<=30:
+        # Match the operator-raised GripperHome admission cap (70) so CLI
+        # gripper commands and Viser jog use the same configured gain range.
+        if not 0<cfg['gripper_kp']<=90 or not 0<=cfg['gripper_kd']<=90:
             raise ValueError('Invalid gripper jog gain')
         if not 0<cfg['gripper_effort_limit']<=gripper['effort_limit']:
             raise ValueError('Invalid gripper jog effort limit')
         self.axes,self.gripper=axes,gripper
         self.state,self.reason='idle',''
         self.axis=None
+        self.tracking_fault=None
 
     @property
     def active(self):return self.state in ('moving','settling')
 
-    def start(self,name,target,now,positions,gripper_opening):
+    def start(self,name,target,now,positions,gripper_opening,initial_target=None):
         if self.active:raise ValueError('Jog already in progress')
         if name not in [a['name'] for a in self.axes]+['J6L']:
             raise ValueError('Unknown jog axis')
@@ -42,19 +45,26 @@ class Jog:
             raise ValueError('Nonfinite jog request')
         if name=='J6L':
             lo,hi=-self.gripper['finger_travel'],0.
-            start=gripper_opening
+            measured=gripper_opening
             step=self.cfg['gripper_max_step'];speed=self.cfg['max_gripper_velocity']
+            takeover_tolerance=2*self.cfg['gripper_tolerance']
         else:
             i=int(name[1:]);a=self.axes[i];lo,hi=a['lower'],a['upper']
-            start=positions[i];step=self.cfg['max_step'];speed=self.cfg['max_velocity']
-        if not lo<=target<=hi or not math.isfinite(start) or abs(target-start)>step:
+            measured=positions[i];step=self.cfg['max_step'];speed=self.cfg['max_velocity']
+            takeover_tolerance=2*self.cfg['tolerance']
+        initial=measured if initial_target is None else initial_target
+        if (not math.isfinite(initial) or not lo<=initial<=hi
+                or abs(initial-measured)>takeover_tolerance):
+            raise ValueError('Jog takeover target differs from measured; wait for hold to settle')
+        if not lo<=target<=hi or not math.isfinite(measured) or abs(target-measured)>step:
             raise ValueError('Jog target outside configured range/step')
-        duration=max(.5,1.875*abs(target-start)/speed)
+        duration=max(.5,1.875*abs(target-initial)/speed)
         if duration>self.cfg.get('max_duration',15.):
             raise ValueError('Jog duration exceeds configured bound')
-        self.axis=name;self.initial=start;self.goal=target;self.started=now
+        self.axis=name;self.initial=initial;self.measured_start=measured;self.goal=target;self.started=now
         self.duration=duration
         self.last=now;self.settled=0.;self.state,self.reason='moving',''
+        self.tracking_fault=None
 
     def cancel(self,reason='operator_cancel'):
         if self.active:self.state,self.reason='cancelled',reason
@@ -67,6 +77,12 @@ class Jog:
         target=self.initial+(self.goal-self.initial)*s**3*(10+s*(-15+6*s))
         err=self.cfg['gripper_tracking_error' if self.axis=='J6L' else 'tracking_error']
         if abs(current-target)>err:
+            unit='m' if self.axis=='J6L' else 'rad'
+            self.tracking_fault=dict(axis=self.axis, position_unit=unit,
+                velocity_unit=unit+'/s', trajectory_target=target, measured_position=current,
+                measured_velocity=velocity, target_minus_measured=target-current,
+                tracking_limit=err, elapsed_s=elapsed, duration_s=self.duration,
+                start_target=self.initial, final_target=self.goal, phase=self.state)
             self.cancel('tracking_error')
             raise ValueError('Jog tracking error exceeded')
         if s>=1:

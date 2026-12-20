@@ -5,6 +5,7 @@ Pinocchio is deliberately loaded without mimic reduction: both finger coordinate
 are explicitly set, so behavior does not depend on the parser's mimic support.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -114,7 +115,7 @@ class GravityModel:
     and must not be used concurrently without external synchronization.
     """
 
-    def __init__(self, urdf_path, gravity=(0, 0, -9.81), gripper_position=0):
+    def __init__(self, urdf_path, gravity=(0, 0, -9.81), gripper_position=0, payload=None):
         gravity = _vector(gravity, 3, "gravity")
         gripper_position = _number(gripper_position, "gripper_position")
         path = Path(urdf_path)
@@ -149,13 +150,65 @@ class GravityModel:
         for placement in self._model.jointPlacements:
             if not np.isfinite(placement.homogeneous).all():
                 raise ValueError("Invalid parsed joint placement")
+        self.payload = None
+        if payload is not None:
+            if not isinstance(payload, Mapping):
+                raise ValueError("payload must be a mapping with mass, COM and frame")
+            if "mass_kg" not in payload or "com_in_frame_m" not in payload:
+                raise ValueError("payload requires mass_kg and com_in_frame_m")
+            mass = _number(payload["mass_kg"], "payload mass_kg")
+            if mass < 0:
+                raise ValueError("payload mass must be nonnegative")
+            com = _vector(payload["com_in_frame_m"], 3, "payload com_in_frame_m")
+            frame = payload.get("frame", "j5_Link")
+            if frame != "j5_Link":
+                raise ValueError("payload frame must be j5_Link in this version")
+            try:
+                frame_id = self._model.getFrameId(frame)
+                frame_placement = self._model.frames[frame_id].placement
+                parent_joint = self._model.frames[frame_id].parentJoint
+            except (ValueError, IndexError) as exc:
+                raise ValueError("payload frame j5_Link is missing from model") from exc
+            if parent_joint <= 0 or parent_joint >= self._model.njoints:
+                raise ValueError("payload frame is not attached to a moving arm joint")
+            self.payload = {
+                "mass_kg": mass,
+                "com_in_frame_m": com.tolist(),
+                "frame": frame,
+            }
+            moving_mass += mass
+            if not np.isfinite(moving_mass):
+                raise ValueError("Model mass is not finite")
+            self._payload_model = None
+            self._payload_data = None
+            if mass > 0:
+                # Keep a separate loaded model so payload_scale can smoothly
+                # add/remove the payload without scaling the unloaded arm.
+                try:
+                    loaded = pin.buildModelFromUrdf(str(path))
+                except Exception as exc:
+                    raise ValueError("Cannot build payload gravity model") from exc
+                loaded.gravity.linear = gravity
+                loaded.gravity.angular = np.zeros(3)
+                # Static gravity only needs mass and COM. A point-mass zero
+                # rotational inertia is intentional; this class computes no
+                # inertial dynamics.
+                lever_in_joint = frame_placement.act(com)
+                loaded.inertias[parent_joint] += pin.Inertia(
+                    mass, lever_in_joint, np.zeros((3, 3))
+                )
+                self._payload_model = loaded
+                self._payload_data = loaded.createData()
+        else:
+            self._payload_model = None
+            self._payload_data = None
         self._q = pin.neutral(self._model)
         self._q[self._q_indices["J6L"]] = gripper_position
         self._q[self._q_indices["J6R"]] = -gripper_position
         self._data = self._model.createData()
 
-    def compute(self, positions6, gripper_position=None):
-        """Return the six torques required to counter gravity (not its negative)."""
+    def compute_parts(self, positions6, gripper_position=None):
+        """Return (base gravity torques, payload gravity torques) for J0..J5."""
         positions = _vector(positions6, 6, "positions")
         if gripper_position is not None:
             x = _number(gripper_position, 'gripper_position')
@@ -166,11 +219,30 @@ class GravityModel:
         for name, position in zip(ARM_JOINTS, positions):
             self._q[self._q_indices[name]] = position
         with np.errstate(over="ignore", invalid="ignore"):
-            torques = pin.computeGeneralizedGravity(self._model, self._data, self._q)
-        result = np.array([torques[self._v_indices[name]] for name in ARM_JOINTS])
-        if not np.isfinite(result).all():
+            base_torques = pin.computeGeneralizedGravity(self._model, self._data, self._q)
+            if self._payload_model is not None:
+                loaded = pin.computeGeneralizedGravity(
+                    self._payload_model, self._payload_data, self._q
+                )
+                delta = loaded - base_torques
+            else:
+                delta = np.zeros_like(base_torques)
+        base_result = np.array([base_torques[self._v_indices[name]] for name in ARM_JOINTS])
+        payload_result = np.array([delta[self._v_indices[name]] for name in ARM_JOINTS])
+        if not np.isfinite(base_result).all() or not np.isfinite(payload_result).all():
             raise ValueError("Computed gravity torque is not finite")
-        return result.tolist()
+        return base_result.tolist(), payload_result.tolist()
+
+    def compute(self, positions6, gripper_position=None, payload_scale=1.0):
+        """Return six arm gravity torques; payload_scale is 0..1 for ramp-in/out."""
+        payload_scale = _number(payload_scale, "payload_scale")
+        if not 0.0 <= payload_scale <= 1.0:
+            raise ValueError("payload_scale must be in [0, 1]")
+        base, payload = self.compute_parts(positions6, gripper_position)
+        result = [b + payload_scale * p for b, p in zip(base, payload)]
+        if not all(np.isfinite(result)):
+            raise ValueError("Computed gravity torque is not finite")
+        return result
 
 
 def compute_outputs(model, positions, gains, limits, directions, ratios):

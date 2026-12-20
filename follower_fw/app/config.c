@@ -22,3 +22,14 @@ const axis_config_t axis_config[AXES] = {
     ROW(2, 6, "DM4310", 30.0f, 10.0f, 3.019119f, 50.0f, 1.5f),
     ROW(2, 7, "DM4310", 30.0f, 10.0f, -3.585057f, 30.0f, 1.5f)
 };
+
+/* Old C-board PM offsets have not been reconciled with the latest ROS XOUT
+ * calibration. Do not fill the PM endpoints from ROS XOUT values. */
+/* Candidate bridge from the seven wireless read-only register pairs.
+ * Static snapshot only: not verified over travel or power cycles. */
+const gravity_calibration_t gravity_calibration = {
+    .verified = false,
+    .xout_minus_pm = {0.00204896927f, 0.000357627869f, -0.00821399689f,
+                      0.00388073921f, 0.00101184845f, -0.00422692299f,
+                      -0.0104936361f}
+};

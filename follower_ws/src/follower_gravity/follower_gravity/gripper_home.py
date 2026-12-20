@@ -7,7 +7,7 @@ class GripperHome:
         for key in ('max_velocity','tolerance','velocity_tolerance','settle_seconds','settle_timeout'):
             if not math.isfinite(cfg[key]) or cfg[key] <= 0:
                 raise ValueError('Invalid gripper home '+key)
-        if cfg['max_velocity'] > .703125 or cfg['max_velocity'] > gripper['v_max'] or not 0 < cfg['kp'] <= 30 or not 0 <= cfg['kd'] <=30:
+        if cfg['max_velocity'] > .703125 or cfg['max_velocity'] > gripper['v_max'] or not 0 < cfg['kp'] <= 70 or not 0 <= cfg['kd'] <=70:
             raise ValueError('Gripper home speed exceeds 0.703125 rad/s or configured motor range, or invalid gains')
         if not 0 < cfg['effort_limit'] <= gripper['effort_limit']:
             raise ValueError('Gripper home limit must not exceed normal motor bound')
@@ -18,12 +18,19 @@ class GripperHome:
     @property
     def active(self): return self.state in ('moving','settling')
 
-    def start(self, pm, xout, velocity, shift, now):
+    def start(self, pm, xout, velocity, shift, now, goal_xout=None):
         if self.active: raise ValueError('Gripper home already active')
         if not all(math.isfinite(v) for v in (pm,xout,velocity,shift,now)) or abs(velocity)>.05:
             raise ValueError('Gripper must be stationary with finite feedback')
         self.q0=pm
-        self.goal=self.gripper['closed_xout']-shift
+        target_xout=self.gripper['closed_xout'] if goal_xout is None else goal_xout
+        if not math.isfinite(target_xout):
+            raise ValueError('Nonfinite gripper target')
+        low,high=sorted((self.gripper['closed_xout'],self.gripper['open_xout']))
+        if not low<=target_xout<=high:
+            raise ValueError('Gripper target outside calibrated endpoints')
+        self.target_xout=target_xout
+        self.goal=target_xout-shift
         if abs(self.goal)>self.gripper['p_max']: raise ValueError('Closed PM target outside range')
         self.duration=max(1.,1.875*abs(self.goal-pm)/self.cfg['max_velocity'])
         self.started=self.last=now;self.settled=0.

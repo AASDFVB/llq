@@ -1,0 +1,10 @@
+# Full path in J0..J5 joint rad, flattened N*6. Times start at zero, seconds.
+float64[] positions
+float64[] times
+# Expected measured J6L opening in metres; it remains held during arm motion.
+float64 gripper_position
+string plan_id
+---
+# Accepted is NOT completed; observe matching path_plan_id and path_state.
+bool accepted
+string reason

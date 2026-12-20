@@ -112,6 +112,36 @@ def test_release_hold_refuses_active_motion(monkeypatch):
     assert o.jog.active
 
 
+def test_jog_tracking_stop_preserves_joint_feedback_snapshot(monkeypatch):
+    o,q,clock,sent,tick=runtime(monkeypatch)
+    o.first_fault=None
+    o.gripper_shift=0.
+    o.last_gripper_command=None
+    o.payload_scale=1.
+    o.get_logger=Mock()
+    o.jog.start('J2',.08,clock[0],q,0.)
+    o.jog.started-=o.jog.duration
+    o.jog.cfg['tracking_error']=.02
+    a=o.axes[2]
+    sample=o.samples[2]
+    sample['torque']=2.
+    sample['velocity']=.03*a['direction']*a['ratio']
+    o.bus.poll.side_effect=lambda:o.samples.copy()
+    clock[0]+=.01
+    Controller.tick(o)
+    assert not o.active
+    assert o.jog.reason=='tracking_error'
+    o.bus.special.assert_called_once_with(0xfd)
+    assert not sent
+    d=o.first_fault['jog_diagnostic']
+    assert d['axis']=='J2' and d['feedback_torque_side']=='joint'
+    assert d['feedback_torque_nm']==2.*a['direction']*a['ratio']
+    assert d['measured_velocity']==pytest.approx(.03)
+    assert d['trajectory_target']==pytest.approx(.08)
+    assert d['measured_position']==pytest.approx(q[2])
+    assert d['payload_scale']==1.
+
+
 def test_home_success_releases_kp_but_retains_damping(monkeypatch):
     o,q,clock,sent,tick=runtime(monkeypatch)
     o.home.state='succeeded'
@@ -130,3 +160,20 @@ def test_home_not_reached_does_not_claim_success_or_release_hold(monkeypatch):
     assert o.hold_enabled if hasattr(o,'hold_enabled') else True
     assert not o.home_release_pending
     assert all(v['kp']>0 for v in sent.values())
+
+
+def test_cli_mixed_gains_after_home(monkeypatch):
+    o,q,clock,sent,tick=runtime(monkeypatch)
+    o.cfg['operation_mode']='cli'
+    o.cfg['controller']['kp']=[0.,50.,30.,0.,10.,0.]
+    o.hold_enabled=True
+    o.home.state='succeeded'
+    o.home_release_pending=True
+    tick()
+    assert o.hold_enabled and not o.home_release_pending
+    for i,a in enumerate(o.axes):
+        assert sent[i]['kp']==pytest.approx(o.cfg['controller']['kp'][i]/a['ratio']**2)
+    resp=NS();Controller.release_hold(o,NS(),resp)
+    assert resp.success
+    tick()
+    assert all(v['kp']==0 for v in sent.values())

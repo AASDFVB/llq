@@ -81,6 +81,23 @@ int main(void)
     follower_t f;
     follower_init(&f, io, 0);
     assert(f.state == 0&&f.enabled == 0);
+    const int boot_sent = sent;
+    cmd(&f, CMD_ENABLE_GRAVITY, NULL, 0, 0);
+    assert(last[1] == RSP_NACK && !f.phase && !f.enabled && sent == boot_sent);
+    /* The diagnostic query must not enable or clear the calibration gate. */
+    cmd(&f, CMD_GET_ROS_POSITION, NULL, 0, 0);
+    assert(last[1] == RSP_ACK && last[4] == CMD_GET_ROS_POSITION);
+    assert(!f.phase && !f.enabled && sent == boot_sent);
+    /* Even a valid local gesture and fresh serial/axis feedback cannot
+     * bypass the production commissioning gate. */
+    follower_key_sample(&f,false,0);
+    follower_key_sample(&f,false,40);
+    follower_key_sample(&f,true,50);
+    cmd(&f,CMD_GET_STATUS,NULL,0,1050);
+    feedback(&f,1050,0);
+    follower_key_sample(&f,true,1050);
+    assert(!f.phase && !f.enabled && sent == boot_sent);
+    follower_init(&f, io, 0);
     uint8_t status[66];
     follower_status(&f, status);
     assert(status[2] & 1);

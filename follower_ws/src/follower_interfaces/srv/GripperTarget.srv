@@ -1,0 +1,6 @@
+# Target in J6 motor XOUT radians (readback coordinate, not P_M).
+float64 target_xout_rad
+---
+# Accepted means the trajectory was queued; it will hold the target after arrival.
+bool accepted
+string reason

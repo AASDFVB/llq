@@ -149,6 +149,12 @@ static void init(void)
 {
     HAL_Init();
     clock_init();
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    GPIO_InitTypeDef key_gpio = {0};
+    key_gpio.Pin = GPIO_PIN_0;
+    key_gpio.Mode = GPIO_MODE_INPUT;
+    key_gpio.Pull = GPIO_PULLUP;
+    HAL_GPIO_Init(GPIOA, &key_gpio);
     __HAL_RCC_GPIOB_CLK_ENABLE();
     __HAL_RCC_GPIOD_CLK_ENABLE();
     __HAL_RCC_CAN1_CLK_ENABLE();
@@ -228,6 +234,7 @@ int main(void)
             }
         }
         uart_stream_service(&app, now);
+        follower_key_sample(&app, HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET, now);
         follower_tick(&app, now);
         diagnostic_masks();
         if (!can_tx_service(&tx, HAL_GetTick())) follower_transport_fault(&app);

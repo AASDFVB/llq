@@ -25,6 +25,14 @@ enum {
     CMD_GET_STATUS = 0x08,
     CMD_SET_OFFSETS = 0x09,
     CMD_READ_REGISTER = 0x0A,
+    CMD_ENABLE_GRAVITY = 0x0B,
+    CMD_SET_PAYLOAD = 0x0C,
+    CMD_GET_GRAVITY = 0x0D,
+    CMD_GET_ROS_POSITION = 0x0E,
+    CMD_GRAVITY_HOME = 0x0F,
+    CMD_GET_HOME = 0x10,
+    CMD_GRIPPER = 0x11,
+    CMD_GET_GRIPPER = 0x12,
 };
 
 /* C 板 → PC */
@@ -34,6 +42,10 @@ enum {
     RSP_NACK = 0x83,
     RSP_INFO = 0x84,
     RSP_REGISTER = 0x85,
+    RSP_GRAVITY = 0x86,
+    RSP_ROS_POSITION = 0x87,
+    RSP_HOME = 0x88,
+    RSP_GRIPPER = 0x89,
 };
 
 /* 错误码 */

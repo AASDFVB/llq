@@ -32,7 +32,7 @@ joints:
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -0.9521118998527527
+  offset: -0.9526395499706268
   modeled: true
   effort_limit: 12.0
 - name: J3
@@ -40,7 +40,7 @@ joints:
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: 1.0862047672271729
+  offset: -0.8745596408843994
   modeled: true
   effort_limit: 12.0
 - name: J4
@@ -76,7 +76,7 @@ controller:
   - 0.0
 scope: estimate_only_no_motor_output
 gripper:
-  closed_xout: 1.856117
-  open_xout: -1.176564
+  closed_xout: 1.2333204746246338
+  open_xout: -1.794757604598999
   finger_travel: 0.058
   mapping: linear_display_only

@@ -30,9 +30,16 @@ def test_other_axis_and_gripper_limits():
 
 def test_tracking_and_timeout_fail_closed():
     j=fixture();j.start('J1',.04,0,[0.]*6,0.)
-    with pytest.raises(ValueError):j.step(.5,0.,.01)
+    with pytest.raises(ValueError, match='Jog tracking error exceeded'):
+        j.step(.5,.03,.01)
     assert j.state=='cancelled'
+    diag=j.tracking_fault
+    assert diag['axis']=='J1' and diag['position_unit']=='rad'
+    assert diag['measured_position']==.5 and diag['measured_velocity']==.03
+    assert diag['target_minus_measured']==pytest.approx(diag['trajectory_target']-.5)
+    assert abs(diag['target_minus_measured'])>diag['tracking_limit']
     j.start('J1',.04,1,[0.]*6,0.)
+    assert j.tracking_fault is None
     for k in range(800):
         if j.step(0.,0.,1+(k+1)*.01) is None:break
     assert j.state=='not_reached'
@@ -45,7 +52,12 @@ def test_viser_cumulative_goal_is_single_bounded_smooth_trajectory():
     assert j.goal==.4 and j.duration==pytest.approx(1.875*.4/.08)
     assert j.step(.2,0.,j.duration/2)==pytest.approx(.2)
     j.cancel()
-    with pytest.raises(ValueError):j.start('J1',.6,0,[0.]*6,0.)
+    import math
+    j.start('J1',math.pi/3,0,[0.]*6,0.)
+    assert j.duration==pytest.approx(1.875*(math.pi/3)/.08)
+    assert j.duration<30.
+    j.cancel()
+    with pytest.raises(ValueError):j.start('J1',math.pi/3+.001,0,[0.]*6,0.)
     j.cfg['max_duration']=1.
     with pytest.raises(ValueError):j.start('J1',.4,0,[0.]*6,0.)
 

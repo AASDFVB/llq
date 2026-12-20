@@ -1,4 +1,5 @@
 #include "follower.h"
+#include "gravity_ros_config.h"
 #include <math.h>
 #include <string.h>
 static bool fresh(const follower_t *f, int i)
@@ -13,6 +14,16 @@ static bool valid_config(int i)
            isfinite(c->ratio)&&c->ratio > 0 && fabsf(c->direction) == 1 && isfinite(c->offset)&&
            isfinite(c->kp)&&c->kp >= 0&&c->kp <= 500&&isfinite(c->kd)&&c->kd >= 0&&c->kd <= 5&&
            c->speed > 0 && c->speed * c->ratio <= c->vmax && c->qmin < c->qmax;
+}
+static bool position_valid(const follower_t *f, int i)
+{
+    const axis_t *a=&f->axis[i];
+    if (f->gravity_mode) {
+        float q,dq;
+        return i == 6 ? gravity_left_position(a->raw_pm,&q) :
+               gravity_joint_feedback(i,a->raw_pm,a->raw_dq,&q,&dq);
+    }
+    return isfinite(a->q) && a->q>=axis_config[i].qmin && a->q<=axis_config[i].qmax;
 }
 static uint32_t mit_q(float x, float lo, float hi, unsigned bits)
 {
@@ -91,6 +102,20 @@ static void register_reply(follower_t*f, uint8_t motor, uint8_t reg, uint32_t va
 }
 static void disable(follower_t*f, uint8_t mask)
 {
+    if (f->gripper.command.status!=GRAVITY_GRIPPER_FAULT) gravity_gripper_reset(&f->gripper);
+    if (f->home.status==GRAVITY_HOME_ACTIVE || f->home.status==GRAVITY_HOME_SUCCEEDED)
+        gravity_home_reset(&f->home);
+    if (f->checking) {
+        gravity_preflight_abort(&f->preflight);
+        f->checking=false;
+    }
+    gravity_bridge_clear();
+    if (f->gravity_mode)
+    {
+        mask = 0x7f; /* Gravity mode requires the complete chain. */
+        f->gravity_mode = false;
+        gravity_control_reset(&f->gravity);
+    }
     f->io.can_clear();
     special(f, mask, 0xfd);
     f->enabled &= (uint8_t) ~mask;
@@ -99,13 +124,16 @@ static void cancel_enable(follower_t*f)
 {
     if (f->phase)
     {
-        reply(f, CMD_ENABLE, f->pending_seq, SP_ERR_STATE);
+        if (!f->local_enable)
+            reply(f, f->gravity_mode ? CMD_ENABLE_GRAVITY : CMD_ENABLE, f->pending_seq, SP_ERR_STATE);
+        f->local_enable = false;
         f->phase = 0;
         f->pending_mask = 0;
     }
 }
 static void stop(follower_t*f, uint8_t reason)
 {
+    const bool gravity = f->gravity_mode;
     cancel_enable(f);
     if (!f->stopped)
     {
@@ -127,7 +155,7 @@ static void stop(follower_t*f, uint8_t reason)
             hold = hold&&fresh(f, i)&&f->axis[i].error == 1;
         }
     }
-    if (!hold)
+    if (!hold || gravity)
     {
         disable(f, 0x7f);
     }
@@ -140,14 +168,55 @@ void follower_transport_fault(follower_t*f)
     }
     f->tx_fault = true;
     stop(f, 4);
-    disable(f, 0x7f);
+    if (f->enabled) disable(f, 0x7f);
 }
 void follower_init(follower_t*f, follower_io_t io, uint32_t now)
 {
+    gravity_bridge_clear();
     memset(f, 0, sizeof(*f));
     f->io = io;
     f->now = f->last_control = f->last_frame = f->last_target = now;
     sp_reset(&f->parser); /* Explicit disable; never enable on boot. */ special(f, 0x7f, 0xfd);
+}
+
+static void begin_enable(follower_t *f, bool gravity, uint8_t seq, bool local)
+{
+    gravity_gripper_reset(&f->gripper);
+    gravity_home_reset(&f->home);
+    gravity_control_reset(&f->gravity);
+    f->gravity_mode = gravity;
+    f->local_enable = local;
+    f->pending_mask = 0x7f;
+    f->pending_seq = seq;
+    f->phase = 1;
+    f->enable_start = f->phase_start = f->now;
+    if (!gravity) f->last_frame = f->now;
+    for (int i = 0; i < AXES; ++i) f->axis[i].seen = false;
+    special(f, 0x7f, 0xfd);
+}
+
+void follower_key_sample(follower_t *f, bool pressed, uint32_t now)
+{
+    if (!local_key_update(&f->key, pressed, now)) return;
+    f->now = now;
+    if (f->checking || (f->gravity_mode && (f->enabled || f->phase))) {
+        stop(f, 1);
+        return;
+    }
+    if (f->stopped || f->phase || f->enabled || f->reg_id || f->tx_fault ||
+        !f->status_seen || now-f->last_frame >= COMM_MS)
+        return;
+    gravity_preflight_motor_t motors[AXES];
+    for (int i = 0; i < AXES; ++i)
+    {
+        const axis_config_t *c=&axis_config[i];
+        if (!valid_config(i) || !fresh(f,i) || f->axis[i].error != 0 ||
+            !isfinite(f->axis[i].raw_dq) || fabsf(f->axis[i].raw_dq) > .05f) return;
+        motors[i]=(gravity_preflight_motor_t){c->bus,c->id,c->master,c->pmax,c->vmax,c->tmax};
+    }
+    gravity_bridge_clear();
+    f->checking=gravity_preflight_begin(&f->preflight,motors,now);
+    if (!f->checking) stop(f,4);
 }
 static void status_send(follower_t*f, uint8_t seq)
 {
@@ -175,13 +244,65 @@ static void handle(follower_t*f)
         else
         {
             f->last_frame = f->now;
+            f->status_seen = true;
             status_send(f, seq);
         }
         reply(f, cmd, seq, err);
         return;
     }
+    if (cmd == CMD_GET_GRAVITY)
+    {
+        if (n) { reply(f, cmd, seq, SP_ERR_BAD_LEN); return; }
+        uint8_t data[11], frame[17];
+        data[0] = gravity_bridge_ready();
+        data[1] = f->gravity_mode && f->enabled == 0x7f && !f->stopped;
+        data[2] = f->gravity.attached;
+        sp_put_f32(data + 3, f->gravity.startup_scale);
+        sp_put_f32(data + 7, f->gravity.payload_scale);
+        if (!f->io.serial_send(frame, (uint16_t)sp_build(frame, RSP_GRAVITY, seq, data, sizeof(data))))
+            f->tx_fault = true;
+        f->last_frame = f->now;
+        f->status_seen = true;
+        reply(f, cmd, seq, SP_OK);
+        return;
+    }
+    if (cmd == CMD_GET_GRIPPER) {
+        if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
+        uint8_t data[3]={f->gripper.command.status,f->gripper.command.action,f->gripper.command.fault}, frame[9];
+        if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_GRIPPER,seq,data,3))) f->tx_fault=true;
+        reply(f,cmd,seq,SP_OK); return;
+    }
+    if (cmd == CMD_GET_HOME) {
+        if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
+        uint8_t data[3]={(uint8_t)f->home.status,f->enabled==0x7f,f->reason}, frame[9];
+        if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_HOME,seq,data,3))) f->tx_fault=true;
+        reply(f,cmd,seq,SP_OK);
+        return;
+    }
+    if (cmd == CMD_GET_ROS_POSITION)
+    {
+        if (n) { reply(f, cmd, seq, SP_ERR_BAD_LEN); return; }
+        /* Explicit diagnostic reply: never interpret candidate coordinates
+         * as commissioned feedback or use this query to authorize motion. */
+        uint8_t data[30] = {0}, frame[36];
+        data[0] = gravity_bridge_ready();
+        for (int i=0; i<AXES; ++i) {
+            float q=0.f;
+            if (fresh(f,i) && gravity_preview_position(i,f->axis[i].raw_pm,&q)) {
+                data[1] |= 1u<<i;
+                sp_put_f32(data+2+4*i,q);
+            }
+        }
+        if (!f->io.serial_send(frame, (uint16_t)sp_build(frame,RSP_ROS_POSITION,seq,data,sizeof(data))))
+            f->tx_fault=true;
+        reply(f,cmd,seq,SP_OK);
+        return;
+    }
     if (cmd == CMD_READ_REGISTER)
     {
+        if (f->checking || f->reg_id || (f->gravity_mode && f->phase)) {
+            reply(f,cmd,seq,SP_ERR_STATE); return;
+        }
         uint8_t motor = n?p[0]:0, reg = n > 1?p[1]:0;
         int bus = 0;
         if (n != 2)
@@ -287,12 +408,12 @@ static void handle(follower_t*f)
         reply(f, cmd, seq, err);
         return;
     }
-    if (f->stopped || f->phase)
+    if (f->stopped || f->phase || f->checking)
     {
         reply(f, cmd, seq, 4);
         return;
     }
-    if (cmd == CMD_ENABLE)
+    if (cmd == CMD_ENABLE || cmd == CMD_ENABLE_GRAVITY)
     {
         uint8_t mask = n?p[0]:0x7f;
         if (n > 1)
@@ -303,7 +424,8 @@ static void handle(follower_t*f)
         {
             err = 2;
         }
-        else if (f->enabled)
+        else if (f->enabled || f->reg_id || f->tx_fault ||
+                  cmd == CMD_ENABLE_GRAVITY)
         {
             err = 4;
         }
@@ -318,20 +440,67 @@ static void handle(follower_t*f)
             }
             if (!err)
             {                                                                                                                                                                               /* FC in MIT address space, no unanchored MIT target. */
-                f->pending_mask = mask;
-                f->pending_seq = seq;
-                f->phase = 1;
-                f->enable_start = f->phase_start = f->now;
-                f->last_frame = f->now;
-                for (int i = 0; i < AXES; i++)
-                {
-                    if (mask & (1u << i))
-                    {
-                        f->axis[i].seen = false;
-                    }
-                }
-                special(f, mask, 0xfd);
+                begin_enable(f, cmd == CMD_ENABLE_GRAVITY, seq, false);
                 return;
+            }
+        }
+    }
+    else if (cmd == CMD_GRIPPER) {
+        if (!n || (p[0]==GRAVITY_GRIPPER_GRIP?n!=5:n!=1)) err=SP_ERR_BAD_LEN;
+        else if (p[0]<GRAVITY_GRIPPER_OPEN || p[0]>GRAVITY_GRIPPER_GRIP) err=SP_ERR_BAD_PAYLOAD;
+        else if (!f->gravity_mode || f->enabled!=0x7f || f->tx_fault || f->gravity.startup_scale<1.f ||
+                 f->gravity.attached || f->gravity.payload_scale>0.f || f->home.status==GRAVITY_HOME_ACTIVE) err=SP_ERR_STATE;
+        else {
+            float shift;
+            bool ok=gravity_gripper_shift(&shift);
+            for(int i=0;i<AXES;++i) ok=ok && fresh(f,i) && f->axis[i].error==1 && position_valid(f,i) && fabsf(f->axis[i].raw_dq)<=.05f;
+            if (ok) {
+                gravity_gripper_config_t cfg={ros_gripper_open_xout,ros_gripper_closed_xout,shift,FEEDBACK_MS};
+                axis_t *a=&f->axis[6];
+                gravity_gripper_feedback_t fb={true,a->feedback_ms,a->raw_pm,a->raw_dq,a->tau};
+                ok=gravity_gripper_start(&f->gripper,&cfg,p[0],p[0]==GRAVITY_GRIPPER_GRIP?sp_get_f32(p+1):0.f,&fb,f->now);
+            }
+            if(!ok) err=SP_ERR_STATE; else f->last_frame=f->now;
+        }
+    }
+    else if (cmd == CMD_GRAVITY_HOME)
+    {
+        float q[6], dq[6];
+        if (n) err=SP_ERR_BAD_LEN;
+        else if (!f->gravity_mode || f->enabled!=0x7f || f->tx_fault ||
+                 f->home.status!=GRAVITY_HOME_IDLE ||
+                 f->gripper.command.status==GRAVITY_GRIPPER_MOVING || f->gripper.command.status==GRAVITY_GRIPPER_SETTLING ||
+                 f->gravity.startup_scale<1.f || f->gravity.attached ||
+                 f->gravity.payload_scale>0.f) err=SP_ERR_STATE;
+        else {
+            for (int i=0;i<AXES;++i) {
+                if (!fresh(f,i) || f->axis[i].error!=1 || !position_valid(f,i)) err=SP_ERR_STATE;
+                if (i<6 && !gravity_joint_feedback(i,f->axis[i].raw_pm,f->axis[i].raw_dq,&q[i],&dq[i])) err=SP_ERR_STATE;
+            }
+            if (!err && !gravity_home_begin(&f->home,q,dq,f->now)) err=SP_ERR_STATE;
+            if (!err) f->last_frame=f->now;
+        }
+    }
+    else if (cmd == CMD_SET_PAYLOAD)
+    {
+        if (n != 1) err = SP_ERR_BAD_LEN;
+        else if (p[0] > 1) err = SP_ERR_BAD_PAYLOAD;
+        else if (!f->gravity_mode || f->enabled != 0x7f || f->tx_fault ||
+                 f->home.status==GRAVITY_HOME_ACTIVE ||
+                 (p[0] && (f->gripper.command.status!=GRAVITY_GRIPPER_HOLDING || f->gripper.command.action!=GRAVITY_GRIPPER_GRIP ||
+                            fabsf(f->axis[6].raw_pm-f->gripper.command.target_rad)>.02f)) ||
+                 f->gravity.startup_scale < 1.f) err = SP_ERR_STATE;
+        else
+        {
+            for (int i = 0; i < AXES; ++i)
+                if (!fresh(f, i) || f->axis[i].error != 1 ||
+                        !isfinite(f->axis[i].dq) || fabsf(f->axis[i].dq) > .05f ||
+                        !position_valid(f,i))
+                    err = SP_ERR_STATE;
+            if (!err)
+            {
+                f->gravity.attached = p[0] != 0;
+                f->last_frame = f->now;
             }
         }
     }
@@ -346,7 +515,7 @@ static void handle(follower_t*f)
         {
             err = 2;
         }
-        else if (!f->enabled || (f->state != 1&&f->state != 2))
+        else if (f->gravity_mode || !f->enabled || (f->state != 1&&f->state != 2))
         {
             err = 4;
         }
@@ -401,10 +570,19 @@ void follower_feedback(follower_t*f,
     {
         return;
     }
+    if (f->checking && d[2]==0x33 && d[1]==0 && (d[0]>>4)==0 &&
+        (d[3]==0x07 || d[3]==0x15 || d[3]==0x16 || d[3]==0x17 ||
+         d[3]==0x50 || d[3]==0x51)) {
+        const uint32_t value=(uint32_t)d[4]|((uint32_t)d[5]<<8)|
+            ((uint32_t)d[6]<<16)|((uint32_t)d[7]<<24);
+        gravity_preflight_feed(&f->preflight,now,bus,id,d[0]&15,d[3],value);
+        return;
+    }
     if (f->reg_id != 0&&id == 0x10u + f->reg_motor&&d[2] == 0x33&&d[3] == f->reg_id&&(d[0] & 15) == f->reg_motor&&!f->reg_ready)
     {
         f->reg_value = (uint32_t)d[4] | ((uint32_t)d[5] << 8) | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24);
         f->reg_ready = true;
+        return;
     }
     for (int i = 0; i < AXES; i++)
     {
@@ -417,6 +595,8 @@ void follower_feedback(follower_t*f,
         float mp = ((float)((d[1] << 8) | d[2]) / 65535.0f * 2 - 1) * c->pmax;
         float mv = ((float)((d[3] << 4) | (d[4] >> 4)) / 4095.0f * 2 - 1) * c->vmax;
         float mt = ((float)(((d[4] & 15) << 8) | d[5]) / 4095.0f * 2 - 1) * c->tmax;
+        a->raw_pm = mp;
+        a->raw_dq = mv;
         a->q = mp / (c->direction * c->ratio) + c->offset;
         a->dq = mv / (c->direction * c->ratio);
         a->tau = mt * c->direction * c->ratio;
@@ -435,6 +615,27 @@ void follower_tick(follower_t*f, uint32_t now)
         return;
     }
     f->last_control = now;
+    if (f->checking) {
+        bool healthy=!f->tx_fault && !f->stopped && !f->enabled && now-f->last_frame<COMM_MS && elapsed<=20u;
+        for (int i=0;i<AXES;++i)
+            healthy=healthy && fresh(f,i) && f->axis[i].error==0 && fabsf(f->axis[i].raw_dq)<=.05f;
+        if (!healthy || f->preflight.failed) { stop(f,4); return; }
+        gravity_preflight_request_t req;
+        if (gravity_preflight_step(&f->preflight,now,&req)) {
+            const axis_config_t *c=&axis_config[req.motor];
+            uint8_t frame[8]={c->id,0,0x33,req.reg,0,0,0,0};
+            if (!f->io.can_send(c->bus,0x7ff,frame)) { follower_transport_fault(f); return; }
+        }
+        if (f->preflight.failed) { stop(f,4); return; }
+        if (f->preflight.ready) {
+            for (int i=0;i<AXES;++i)
+                if (fabsf(f->axis[i].raw_pm-f->preflight.pm[i])>.02f) { stop(f,4); return; }
+            if (!gravity_bridge_install(f->preflight.shifts)) { stop(f,4); return; }
+            f->checking=false;
+            begin_enable(f,true,0,true);
+            return;
+        }
+    }
     if (f->reg_id != 0)
     {
         if (f->reg_ready || (int32_t)(now - f->reg_deadline) >= 0)
@@ -446,6 +647,12 @@ void follower_tick(follower_t*f, uint32_t now)
     }
     if (f->phase)
     {
+        const bool gravity = f->gravity_mode;
+        if (gravity && (f->tx_fault || elapsed > 20u || now-f->last_frame>=COMM_MS))
+        {
+            stop(f, 4);
+            return;
+        }
         bool ready = true, bad = false;
         for (int i = 0; i < AXES; i++)
         {
@@ -455,16 +662,33 @@ void follower_tick(follower_t*f, uint32_t now)
                 ready = ready&&fresh(f, i)&&a->error == (f->phase == 1?0:1);
                 bad = bad||
                       (a->seen&&
-                       (a->error >= 8||a->q < axis_config[i].qmin||a->q > axis_config[i].qmax));
+                        (a->error >= 8||!position_valid(f,i)));
+            }
+        }
+        if (gravity && ready)
+        {
+            float left;
+            bad = bad || !gravity_left_position(f->axis[6].raw_pm, &left);
+            for (int i = 0; i < AXES; ++i)
+            {
+                const axis_config_t *c = &axis_config[i];
+                const axis_t *a = &f->axis[i];
+                float target, kp, kd, tau;
+                bad = bad || !gravity_ranges_match(i, c->pmax, c->vmax, c->tmax) ||
+                      fabsf(a->raw_pm-f->preflight.pm[i])>.02f || fabsf(a->raw_dq)>.05f ||
+                      !gravity_motor_command(i, a->raw_pm, a->raw_dq, a->raw_pm,
+                          0.f, 0.f, &target, &kp, &kd, &tau);
             }
         }
         if (bad||now - f->enable_start >= ENABLE_MS)
         {
+            if (gravity) { stop(f,4); return; }
             uint8_t seq = f->pending_seq;
             f->phase = 0;
             disable(f, 0x7f);
             f->pending_mask = 0;
-            reply(f, CMD_ENABLE, seq, 2);
+            if (!f->local_enable) reply(f, gravity ? CMD_ENABLE_GRAVITY : CMD_ENABLE, seq, 2);
+            f->local_enable=false;
         }
         else if (ready&&f->phase == 1)
         {
@@ -475,9 +699,14 @@ void follower_tick(follower_t*f, uint32_t now)
                     const axis_config_t*c = &axis_config[i];
                     uint8_t d[8];
                     f->axis[i].goal = f->axis[i].command = f->axis[i].q;
-                    mit_pack(d, c->direction * c->ratio * (f->axis[i].q - c->offset),
+                    f->axis[i].gravity_hold_pm = f->axis[i].raw_pm;
+                    mit_pack(d, gravity ? f->axis[i].raw_pm : c->direction * c->ratio * (f->axis[i].q - c->offset),
                              0.0f, 0.0f, 0.0f, 0.0f, c);
-                    send_can(f, i, d);
+                    if (!send_can(f, i, d) && gravity)
+                    {
+                        stop(f, 4);
+                        return;
+                    }
                     f->axis[i].seen = false;
                 }
             }
@@ -497,8 +726,10 @@ void follower_tick(follower_t*f, uint32_t now)
             f->enabled |= f->pending_mask;
             f->pending_mask = f->phase = 0;
             f->state = 1;
-            f->last_target = f->last_frame = now;
-            reply(f, CMD_ENABLE, f->pending_seq, 0);
+            f->last_target = now;
+            if (!gravity) f->last_frame=now;
+            if (!f->local_enable) reply(f, gravity ? CMD_ENABLE_GRAVITY : CMD_ENABLE, f->pending_seq, 0);
+            f->local_enable=false;
         }
         else if (now - f->phase_start >= 10)
         {
@@ -531,7 +762,7 @@ void follower_tick(follower_t*f, uint32_t now)
         if (!f->stopped || f->enabled || f->phase)
         {
             stop(f, 4);
-            disable(f, 0x7f);
+            if (f->enabled) disable(f, 0x7f);
         }
         return;
     }
@@ -543,19 +774,20 @@ void follower_tick(follower_t*f, uint32_t now)
             if (f->enabled & (1u << i))
             {
                 bad = bad||!fresh(f,
-                                  i)||f->axis[i].error != 1||f->axis[i].q < axis_config[i].qmin||
-                      f->axis[i].q > axis_config[i].qmax;
+                                  i)||f->axis[i].error != 1||!position_valid(f,i);
             }
         }
         if (bad)
         {
             stop(f, 4);
-            disable(f, 0x7f);
+            if (f->enabled) disable(f, 0x7f);
             return;
         }
         if (now - f->last_frame > COMM_MS)
         {
+            const bool gravity = f->gravity_mode;
             stop(f, 3);
+            if (gravity) return;
         }
         else if (f->state == 2&&now - f->last_target > TARGET_MS)
         {
@@ -564,7 +796,44 @@ void follower_tick(follower_t*f, uint32_t now)
         if (elapsed > 20)
         {
             stop(f, 4);
-            disable(f, 0x7f);
+            if (f->enabled) disable(f, 0x7f);
+            return;
+        }
+    }
+    float joint_ff[6] = {0}, targets[AXES], kp[AXES], kd[AXES], tau[AXES];
+    if (f->gravity_mode && f->enabled == 0x7f)
+    {
+        float q[6], left, dq[6];
+        bool ok = gravity_left_position(f->axis[6].raw_pm, &left);
+        for (int i=0; ok && i<6; ++i)
+            ok=gravity_joint_feedback(i,f->axis[i].raw_pm,f->axis[i].raw_dq,&q[i],&dq[i]);
+        ok=ok && gravity_control_step(&f->gravity,q,left,elapsed*.001f,joint_ff);
+        gravity_home_output_t home_output;
+        gravity_home_status_t home_status=GRAVITY_HOME_IDLE;
+        if (ok) {
+            home_status=gravity_home_step(&f->home,q,dq,now,&home_output);
+            ok=home_status==GRAVITY_HOME_IDLE || home_status==GRAVITY_HOME_ACTIVE || home_status==GRAVITY_HOME_SUCCEEDED;
+        }
+        for (int i=0;ok && i<AXES;++i) {
+            axis_t *a=&f->axis[i];
+            if (i<6 && home_status!=GRAVITY_HOME_IDLE)
+                ok=gravity_home_motor_command(i,a->raw_pm,a->raw_dq,home_output.target[i],joint_ff[i],home_output.gain_scale,
+                    &targets[i],&kp[i],&kd[i],&tau[i]);
+            else ok=gravity_motor_command(i,a->raw_pm,a->raw_dq,a->gravity_hold_pm,
+                i<6?joint_ff[i]:0.f,f->gravity.startup_scale,&targets[i],&kp[i],&kd[i],&tau[i]);
+        }
+        if (ok && f->gripper.command.status!=GRAVITY_GRIPPER_IDLE) {
+            axis_t *a=&f->axis[6];
+            gravity_gripper_feedback_t fb={true,a->feedback_ms,a->raw_pm,a->raw_dq,a->tau};
+            gravity_gripper_output_t out=gravity_gripper_step(&f->gripper,&fb,now);
+            ok=out.command_valid;
+            if(ok) {targets[6]=out.target_rad;kp[6]=out.kp;kd[6]=out.kd;tau[6]=0.f;}
+        }
+        if (!ok)
+        {
+            if (f->home.status==GRAVITY_HOME_ACTIVE || f->home.status==GRAVITY_HOME_SUCCEEDED)
+                f->home.status=GRAVITY_HOME_INVALID_FEEDBACK;
+            stop(f, 4);
             return;
         }
     }
@@ -582,11 +851,15 @@ void follower_tick(follower_t*f, uint32_t now)
             }
             float motor = c->direction * c->ratio * (a->command - c->offset);
             uint8_t d[8];
-            mit_pack(d, motor, 0.0f, c->kp, c->kd, 0.0f, c);
+            /* No commanded J6 movement or gravity torque in gravity mode. */
+            if (f->gravity_mode)
+                mit_pack(d, targets[i], 0.0f, kp[i], kd[i], tau[i], c);
+            else
+                mit_pack(d, motor, 0.0f, c->kp, c->kd, 0.0f, c);
             if (!send_can(f, i, d))
             {
                 stop(f, 4);
-                disable(f, 0x7f);
+                if (f->enabled) disable(f, 0x7f);
                 break;
             }
         }
@@ -601,7 +874,7 @@ void follower_status(const follower_t*f, uint8_t out[66])
     {
         if (!fresh(f,
                    i)||(f->axis[i].error != 0&&f->axis[i].error != 1)||
-            f->axis[i].q < axis_config[i].qmin||f->axis[i].q > axis_config[i].qmax)
+            !position_valid(f,i))
         {
             out[2] |= 1;
         }

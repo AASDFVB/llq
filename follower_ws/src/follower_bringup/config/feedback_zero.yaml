@@ -23,13 +23,13 @@ axes:
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -0.9521118998527527
+  offset: -0.9526395499706268
 - name: J3
   motor_id: 4
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: 1.0862047672271729
+  offset: -0.8745596408843994
 - name: J4
   motor_id: 5
   feedback_id: 21
@@ -49,7 +49,7 @@ axes:
   ratio: 1.0
   offset: -1.8453788757324219
 gripper:
-  closed_xout: 1.856117
-  open_xout: -1.176564
+  closed_xout: 1.2333204746246338
+  open_xout: -1.794757604598999
   finger_travel: 0.058
   mapping: linear_display_only
