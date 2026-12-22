@@ -12,7 +12,7 @@ static const float ros_direction[6] = {1.0f, 1.0f, 1.0f, 1.0f, -1.0f, -1.0f};
 static const float ros_ratio[6] = {2.0f, 1.0f, 2.0f, 1.0f, 1.0f, 1.0f};
 
 /* Joint-angle offset (rad) for the ROS XOUT mapping only. */
-static const float ros_xout_offset[6] = {0.00660094619f, -0.00153398514f, -0.95263955f, -0.874559641f, 0.024543643f, 0.176731706f};
+static const float ros_xout_offset[6] = {-0.567361355f, -0.00285035279f, -1.10565197f, 2.71725667f, 0.0322667807f, 0.282440901f};
 
 /* Motors 1..7: MIT P_M (rad), V_M (rad/s), and torque (N*m) ranges. */
 static const float ros_pmax[7] = {12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f};
@@ -25,12 +25,12 @@ static const float ros_kd[6] = {1.5f, 4.6f, 2.0f, 1.7f, 1.2f, 1.5f};
 static const float ros_effort[6] = {20.0f, 54.0f, 56.0f, 28.0f, 28.0f, 10.0f};
 
 /* Arm joint angles (rad): intersection of control and planning limits. */
-static const float ros_qmin[6] = {-6.28f, -3.14f, 0.0f, -2.1f, 0.0f, -6.28f};
-static const float ros_qmax[6] = {6.28f, 0.0f, 5.9f, 1.34f, 3.14f, 6.28f};
+static const float ros_qmin[6] = {-6.28f, -3.227266f, -0.087266f, -2.187266f, -0.087266f, -6.28f};
+static const float ros_qmax[6] = {6.28f, 0.087266f, 5.987266f, 1.427266f, 3.227266f, 6.28f};
 
 /* Gripper XOUT endpoints (rad); finger travel (m). */
-static const float ros_gripper_open_xout = -1.7947576f;
-static const float ros_gripper_closed_xout = 1.23332047f;
+static const float ros_gripper_open_xout = -1.79550319f;
+static const float ros_gripper_closed_xout = 1.1413548f;
 static const float ros_finger_travel = 0.058f;
 
 /* Normal CLI gripper hold: motor-side gains and effort limit (N*m). */

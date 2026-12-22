@@ -3,7 +3,7 @@
 #include <math.h>
 
 /* ROS CLI home: follower_ws/src/follower_gravity/config/follower.gravity.yaml. */
-const float gravity_home_kp[GRAVITY_HOME_AXES] = {80.0f, 150.0f, 130.0f, 150.0f, 150.0f, 30.0f};
+const float gravity_home_kp[GRAVITY_HOME_AXES] = {80.0f, 150.0f, 130.0f, 150.0f, 120.0f, 30.0f};
 const float gravity_home_kd[GRAVITY_HOME_AXES] = {1.5f, 3.5f, 2.5f, 1.5f, 1.5f, 1.5f};
 static const float max_velocity = 0.703125f;
 static const float position_tolerance = 0.03f;

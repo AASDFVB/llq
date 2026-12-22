@@ -14,6 +14,15 @@ def frame(cmd, seq, payload=b''):
     return b'\xaa' + body + struct.pack('<H', binascii.crc_hqx(body, 65535))
 
 
+class CommandRejected(ValueError):
+    """A CRC-checked, sequence-matched NACK, not an ambiguous timeout."""
+
+    def __init__(self, command, code):
+        self.command = command
+        self.code = code
+        super().__init__(f'命令 {command:#x} 被拒绝: {code}')
+
+
 class Link:
     def __init__(self, serial):
         self.serial = serial
@@ -43,7 +52,7 @@ class Link:
                     continue
                 p = f[4:-2]
                 if f[1] == 0x83 and len(p) == 2 and p[0] == cmd:
-                    raise ValueError(f'命令 {cmd:#x} 被拒绝: {p[1]}')
+                    raise CommandRejected(cmd, p[1])
                 if f[1] == 0x82 and p == bytes((cmd, 0)):
                     ack = True
                 elif f[1] == response:
@@ -51,6 +60,34 @@ class Link:
             if ack and (response is None or data is not None):
                 return data
         raise TimeoutError(f'命令 {cmd:#x} 应答超时；不要重复发送运动命令')
+
+    def write_only(self, cmd, payload=b''):
+        """Queue a frame without waiting for its ACK/response."""
+        self.seq = (self.seq + 1) % 256
+        self.serial.write(frame(cmd, self.seq, payload))
+        return self.seq
+
+    def pump(self):
+        """Drain and discard complete incoming frames without blocking.
+
+        Used for target ACKs and late responses while the follow loop is
+        running asynchronously. A CRC/sequence mismatch is ignored here;
+        synchronous operator commands use request() and still validate it.
+        """
+        n = self.serial.in_waiting
+        if n:
+            self.buf.extend(self.serial.read(n))
+        while len(self.buf) >= 4:
+            if self.buf[0] != 170 or self.buf[3] > 120:
+                del self.buf[0]
+                continue
+            size = self.buf[3] + 6
+            if len(self.buf) < size:
+                break
+            f = bytes(self.buf[:size])
+            del self.buf[:size]
+            if binascii.crc_hqx(f[1:-2], 65535) != int.from_bytes(f[-2:], 'little'):
+                continue
 
 
 def home_allowed(gravity, home):
@@ -69,7 +106,9 @@ def main():
     def reader():
         try:
             while True:
-                commands.put(input().strip())
+                command = input().split('#', 1)[0].strip()
+                if command:
+                    commands.put(command)
         except EOFError:
             commands.put('quit')
 

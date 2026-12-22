@@ -11,10 +11,19 @@ static const float position_limit = 12.5664f;
 static const float trajectory_speed_limit = 0.703125f;
 static const float feedback_speed_limit = 5.00f;
 static const float effort_limit = 8.0f;
-static const float command_kp = 40.0f;
-static const float command_kd = 2.1f;
+/* Motion gains match the ROS GripperHome path; the settled hold gains match
+ * the ROS CLI gripper_hold gains. The 8 N*m limit is unchanged. */
+static const float motion_kp = 20.0f;
+static const float motion_kd = 1.5f;
+static const float hold_kp = 40.0f;
+static const float hold_kd = 2.1f;
 static const float stationary_speed = 0.05f;
-static const float position_tolerance = 0.02f;
+/* Operator-requested arrival tolerance. This accepts a shorter open/close or
+ * grip as "arrived"; it does not change the commanded endpoint or the 0.15 rad
+ * tracking-error limit. New actions start from measured feedback, so there is
+ * no separate hold-target start check. */
+static const float open_close_position_tolerance = 0.2f;
+static const float grip_position_tolerance = 0.2f;
 static const float velocity_tolerance = 0.04f;
 static const float xout_margin = 0.02f;
 static const float tracking_limit = 0.15f;
@@ -78,13 +87,14 @@ static gravity_gripper_fault_t feedback_fault(const gravity_gripper_config_t *cf
     return GRAVITY_GRIPPER_NO_FAULT;
 }
 
-static gravity_gripper_fault_t tracking_fault(const gravity_gripper_feedback_t *fb, float target)
+static gravity_gripper_fault_t tracking_fault(const gravity_gripper_feedback_t *fb, float target,
+                                              float kp, float kd)
 {
     const float error = target - fb->position_rad;
     if (fabsf(error) > tracking_limit) {
         return GRAVITY_GRIPPER_TRACKING_ERROR;
     }
-    if (fabsf(command_kp * error - command_kd * fb->velocity_rad_s) > effort_limit) {
+    if (fabsf(kp * error - kd * fb->velocity_rad_s) > effort_limit) {
         return GRAVITY_GRIPPER_PD_LIMIT;
     }
     return GRAVITY_GRIPPER_NO_FAULT;
@@ -147,18 +157,17 @@ bool gravity_gripper_start(gravity_gripper_t *g, const gravity_gripper_config_t 
 
     gravity_gripper_fault_t fault = holding ? observation_fault(g, fb, now_ms) :
                                               feedback_fault(cfg, fb, now_ms);
-    if (fault == GRAVITY_GRIPPER_NO_FAULT && holding) {
-        fault = tracking_fault(fb, g->command.target_rad);
-    }
     if (fault != GRAVITY_GRIPPER_NO_FAULT) {
         if (holding) {
             latch_fault(g, fault, fb, now_ms, g->command.target_rad);
         }
         return false;
     }
-    const float start = holding ? g->command.target_rad : fb->position_rad;
-    if (fabsf(fb->velocity_rad_s) > stationary_speed ||
-        fabsf(start - fb->position_rad) > position_tolerance) {
+    /* A new action starts from measured feedback, never from the old hold
+     * target, so a loose arrival tolerance cannot create a start jump or a
+     * false start rejection. */
+    const float start = fb->position_rad;
+    if (fabsf(fb->velocity_rad_s) > stationary_speed) {
         return false;
     }
 
@@ -178,8 +187,8 @@ bool gravity_gripper_start(gravity_gripper_t *g, const gravity_gripper_config_t 
         .command = {
             .command_valid = true,
             .target_rad = start,
-            .kp = command_kp,
-            .kd = command_kd,
+            .kp = hold_now ? hold_kp : motion_kp,
+            .kd = hold_now ? hold_kd : motion_kd,
             .status = hold_now ? GRAVITY_GRIPPER_HOLDING : GRAVITY_GRIPPER_MOVING,
             .action = action,
         },
@@ -206,13 +215,19 @@ static float trajectory_target(const gravity_gripper_t *g, uint32_t elapsed_ms)
                       g->goal_rad - delta * quintic(1.0f - s);
 }
 
+static float arrival_tolerance(const gravity_gripper_t *g)
+{
+    return g->command.action == GRAVITY_GRIPPER_GRIP ?
+        grip_position_tolerance : open_close_position_tolerance;
+}
+
 static void update_settling(gravity_gripper_t *g, const gravity_gripper_feedback_t *fb,
                             uint32_t elapsed_ms)
 {
     /* Do not credit pre-trajectory or repeated samples towards settling. */
     const bool arrived = fb->sample_ms - g->started_ms <= elapsed_ms &&
                          fb->sample_ms - g->started_ms >= g->move_ms &&
-                         fabsf(fb->position_rad - g->goal_rad) <= position_tolerance &&
+                         fabsf(fb->position_rad - g->goal_rad) <= arrival_tolerance(g) &&
                          fabsf(fb->velocity_rad_s) <= velocity_tolerance;
     if (!arrived) {
         g->was_arrived = false;
@@ -246,10 +261,6 @@ gravity_gripper_output_t gravity_gripper_step(gravity_gripper_t *g,
         next.target_rad = next.status == GRAVITY_GRIPPER_MOVING ? trajectory_target(g, elapsed_ms) :
                                                                 g->goal_rad;
     }
-    fault = tracking_fault(fb, next.target_rad);
-    if (fault != GRAVITY_GRIPPER_NO_FAULT) {
-        return latch_fault(g, fault, fb, now_ms, next.target_rad);
-    }
     if (next.status == GRAVITY_GRIPPER_SETTLING) {
         update_settling(g, fb, elapsed_ms);
         if (g->settled_ms >= SETTLE_MS) {
@@ -257,6 +268,13 @@ gravity_gripper_output_t gravity_gripper_step(gravity_gripper_t *g,
         } else if (elapsed_ms >= g->move_ms + SETTLE_TIMEOUT_MS) {
             return latch_fault(g, GRAVITY_GRIPPER_SETTLE_TIMEOUT, fb, now_ms, next.target_rad);
         }
+    }
+    const bool holding = next.status == GRAVITY_GRIPPER_HOLDING;
+    next.kp = holding ? hold_kp : motion_kp;
+    next.kd = holding ? hold_kd : motion_kd;
+    fault = tracking_fault(fb, next.target_rad, next.kp, next.kd);
+    if (fault != GRAVITY_GRIPPER_NO_FAULT) {
+        return latch_fault(g, fault, fb, now_ms, next.target_rad);
     }
     g->command = next;
     g->last_ms = now_ms;

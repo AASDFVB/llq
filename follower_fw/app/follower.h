@@ -33,6 +33,7 @@ typedef struct {
     bool (*can_send)(uint8_t bus, uint16_t id, const uint8_t data[8]);
     void (*can_clear)(void); /* cancel queued/active motion before disable */
     bool (*serial_send)(const uint8_t *data, uint16_t size);
+    uint32_t (*can_drops)(void); /* optional: CAN frames dropped by the board queue; NULL = 0 */
 } follower_io_t;
 typedef struct {
     axis_t axis[AXES];
@@ -50,10 +51,26 @@ typedef struct {
     gravity_control_t gravity;
     gravity_home_t home;
     gravity_gripper_t gripper;
+    uint8_t follow;
+    uint32_t follow_start, follow_last;
+    uint32_t align_settle_ms;
+    float follow_target[6], follow_goal[6];
     gravity_preflight_t preflight;
     bool checking;
+    bool boot_pending, boot_local;
+    uint32_t boot_started;
+    bool follow_releasing;
+    uint32_t follow_release_ms;
+    float follow_release_gain;
+    bool reference_mode;
+    bool reference_active;
+    uint8_t reference_retry;
+    bool reference_clear_sent;
+    uint32_t reference_can_drops;
 } follower_t;
 void follower_init(follower_t *f, follower_io_t io, uint32_t now);
+/* Call once, directly after initialization, only in the opt-in firmware. */
+void follower_request_boot_gravity(follower_t *f);
 void follower_receive(follower_t *f, uint8_t byte, uint32_t now);
 void follower_feedback(follower_t *f,
                        uint8_t bus,

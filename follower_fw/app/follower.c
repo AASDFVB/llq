@@ -60,6 +60,10 @@ static bool send_can(follower_t*f, int i, const uint8_t*d)
     bool ok = f->io.can_send(c->bus, c->id, d);
     if (!ok)
     {
+        if (f->reference_mode) {
+            ++f->reference_can_drops;
+            return true;
+        }
         f->tx_fault = true;
     }
     return ok;
@@ -102,6 +106,11 @@ static void register_reply(follower_t*f, uint8_t motor, uint8_t reg, uint32_t va
 }
 static void disable(follower_t*f, uint8_t mask)
 {
+    f->reference_mode=false;
+    f->boot_pending=false;
+    f->boot_local=false;
+    f->follow=0;
+    f->follow_releasing=false;
     if (f->gripper.command.status!=GRAVITY_GRIPPER_FAULT) gravity_gripper_reset(&f->gripper);
     if (f->home.status==GRAVITY_HOME_ACTIVE || f->home.status==GRAVITY_HOME_SUCCEEDED)
         gravity_home_reset(&f->home);
@@ -162,6 +171,10 @@ static void stop(follower_t*f, uint8_t reason)
 }
 void follower_transport_fault(follower_t*f)
 {
+    if (f->reference_mode) {
+        ++f->reference_can_drops;
+        return;
+    }
     if (f->tx_fault && f->stopped && !f->enabled && !f->phase)
     {
         return;
@@ -177,6 +190,16 @@ void follower_init(follower_t*f, follower_io_t io, uint32_t now)
     f->io = io;
     f->now = f->last_control = f->last_frame = f->last_target = now;
     sp_reset(&f->parser); /* Explicit disable; never enable on boot. */ special(f, 0x7f, 0xfd);
+}
+
+void follower_request_boot_gravity(follower_t *f)
+{
+    f->reference_mode=true;
+    f->gravity_mode=true;
+    f->boot_local=true;
+    gravity_bridge_install_configured();
+    f->boot_pending=true;
+    f->boot_started=f->now;
 }
 
 static void begin_enable(follower_t *f, bool gravity, uint8_t seq, bool local)
@@ -195,28 +218,56 @@ static void begin_enable(follower_t *f, bool gravity, uint8_t seq, bool local)
     special(f, 0x7f, 0xfd);
 }
 
-void follower_key_sample(follower_t *f, bool pressed, uint32_t now)
+static bool start_preflight(follower_t *f, uint32_t now)
 {
-    if (!local_key_update(&f->key, pressed, now)) return;
-    f->now = now;
-    if (f->checking || (f->gravity_mode && (f->enabled || f->phase))) {
-        stop(f, 1);
-        return;
-    }
-    if (f->stopped || f->phase || f->enabled || f->reg_id || f->tx_fault ||
-        !f->status_seen || now-f->last_frame >= COMM_MS)
-        return;
     gravity_preflight_motor_t motors[AXES];
     for (int i = 0; i < AXES; ++i)
     {
         const axis_config_t *c=&axis_config[i];
         if (!valid_config(i) || !fresh(f,i) || f->axis[i].error != 0 ||
-            !isfinite(f->axis[i].raw_dq) || fabsf(f->axis[i].raw_dq) > .05f) return;
+            !isfinite(f->axis[i].raw_dq) || fabsf(f->axis[i].raw_dq) > .05f) return false;
         motors[i]=(gravity_preflight_motor_t){c->bus,c->id,c->master,c->pmax,c->vmax,c->tmax};
     }
     gravity_bridge_clear();
     f->checking=gravity_preflight_begin(&f->preflight,motors,now);
     if (!f->checking) stop(f,4);
+    return f->checking;
+}
+
+void follower_key_sample(follower_t *f, bool pressed, uint32_t now)
+{
+    if (f->reference_mode) return;
+    if (!local_key_update(&f->key, pressed, now)) return;
+    f->now = now;
+    if (f->boot_pending || f->checking || (f->gravity_mode && (f->enabled || f->phase))) {
+        stop(f, 1);
+        return;
+    }
+    if (f->stopped || f->phase || f->enabled || f->reg_id || f->tx_fault ||
+        !f->status_seen || now-f->last_frame >= COMM_MS) return;
+    start_preflight(f,now);
+}
+
+static bool host_required(const follower_t *f)
+{
+    return !f->boot_local || f->follow || f->gravity.attached || f->gravity.payload_scale>0.f ||
+        f->home.status!=GRAVITY_HOME_IDLE || f->gripper.command.status!=GRAVITY_GRIPPER_IDLE;
+}
+
+/* Only an empty, locally authorized session can fall back. Keep the last
+ * validated setpoint while fading out position gains, never an old goal. */
+static bool release_follow(follower_t *f, uint32_t now)
+{
+    if (!f->boot_local || !f->gravity_mode || !f->follow || f->enabled!=0x7f ||
+        f->tx_fault || f->gravity.attached || f->gravity.payload_scale!=0.f ||
+        f->home.status!=GRAVITY_HOME_IDLE || f->gripper.command.status!=GRAVITY_GRIPPER_IDLE)
+        return false;
+    const float s=fminf(1.f,(now-f->follow_start)/500.f);
+    f->follow_release_gain=f->follow==1 ? 0.f : s*s*(3.f-2.f*s);
+    f->follow_release_ms=now;
+    f->follow_releasing=f->follow_release_gain>0.f;
+    f->follow=0;
+    return true;
 }
 static void status_send(follower_t*f, uint8_t seq)
 {
@@ -228,6 +279,14 @@ static void status_send(follower_t*f, uint8_t seq)
         f->tx_fault = true;
     }
 }
+static float wrap_pi(float a)
+{
+    const float two_pi=6.28318530718f;
+    while (a>3.14159265359f) a-=two_pi;
+    while (a<=-3.14159265359f) a+=two_pi;
+    return a;
+}
+
 static void handle(follower_t*f)
 {
     uint8_t cmd = sp_frame_cmd(&f->parser), seq = sp_frame_seq(&f->parser),
@@ -255,7 +314,8 @@ static void handle(follower_t*f)
         if (n) { reply(f, cmd, seq, SP_ERR_BAD_LEN); return; }
         uint8_t data[11], frame[17];
         data[0] = gravity_bridge_ready();
-        data[1] = f->gravity_mode && f->enabled == 0x7f && !f->stopped;
+        const uint8_t arm = f->reference_mode ? 0x3f : 0x7f;
+        data[1] = f->gravity_mode && (f->enabled & arm) == arm && !f->stopped;
         data[2] = f->gravity.attached;
         sp_put_f32(data + 3, f->gravity.startup_scale);
         sp_put_f32(data + 7, f->gravity.payload_scale);
@@ -266,11 +326,42 @@ static void handle(follower_t*f)
         reply(f, cmd, seq, SP_OK);
         return;
     }
+    if (cmd == CMD_GET_FOLLOW) {
+        if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
+        uint8_t frame[7];
+        if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_FOLLOW,seq,&f->follow,1))) f->tx_fault=true;
+        reply(f,cmd,seq,SP_OK); return;
+    }
+    if (cmd == CMD_FOLLOW_STOP) {
+        if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
+        if (f->reference_mode) {
+            f->follow=0;
+            f->follow_releasing=false;
+            reply(f,cmd,seq,SP_OK);
+            return;
+        }
+        if (!f->follow && !f->follow_releasing) { reply(f,cmd,seq,SP_ERR_STATE); return; }
+        stop(f,1);
+        reply(f,cmd,seq,SP_OK); return;
+    }
     if (cmd == CMD_GET_GRIPPER) {
         if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
         uint8_t data[3]={f->gripper.command.status,f->gripper.command.action,f->gripper.command.fault}, frame[9];
         if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_GRIPPER,seq,data,3))) f->tx_fault=true;
         reply(f,cmd,seq,SP_OK); return;
+    }
+    if (cmd == CMD_GET_DIAG) {
+        if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
+        /* Read-only counters: board queue drops + reference-path send drops. */
+        const uint32_t queued = f->io.can_drops ? f->io.can_drops() : 0u;
+        const uint32_t sent = f->reference_can_drops;
+        uint8_t data[8] = {
+            (uint8_t)queued, (uint8_t)(queued >> 8), (uint8_t)(queued >> 16), (uint8_t)(queued >> 24),
+            (uint8_t)sent, (uint8_t)(sent >> 8), (uint8_t)(sent >> 16), (uint8_t)(sent >> 24)
+        }, frame[14];
+        if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_INFO,seq,data,8))) f->tx_fault=true;
+        reply(f,cmd,seq,SP_OK);
+        return;
     }
     if (cmd == CMD_GET_HOME) {
         if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
@@ -349,6 +440,10 @@ static void handle(follower_t*f)
     }
     if (cmd == CMD_ESTOP)
     {
+        if (f->reference_mode) {
+            reply(f, cmd, seq, 3);
+            return;
+        }
         if (n)
         {
             err = 1;
@@ -408,13 +503,28 @@ static void handle(follower_t*f)
         reply(f, cmd, seq, err);
         return;
     }
-    if (f->stopped || f->phase || f->checking)
+    if (f->stopped || f->phase || f->checking || f->boot_pending)
     {
         reply(f, cmd, seq, 4);
         return;
     }
+    if (f->follow_releasing && (cmd==CMD_FOLLOW_START || cmd==CMD_FOLLOW_ALIGN ||
+        cmd==CMD_GRIPPER || cmd==CMD_GRAVITY_HOME || cmd==CMD_SET_PAYLOAD)) {
+        reply(f,cmd,seq,SP_ERR_STATE);
+        return;
+    }
+    if (f->boot_local && (cmd==CMD_FOLLOW_START || cmd==CMD_FOLLOW_ALIGN ||
+        cmd==CMD_GRIPPER || cmd==CMD_GRAVITY_HOME || cmd==CMD_SET_PAYLOAD) &&
+        (!f->status_seen || f->now-f->last_frame>=COMM_MS)) {
+        reply(f,cmd,seq,SP_ERR_STATE);
+        return;
+    }
     if (cmd == CMD_ENABLE || cmd == CMD_ENABLE_GRAVITY)
     {
+        if (f->reference_mode) {
+            reply(f,cmd,seq,3);
+            return;
+        }
         uint8_t mask = n?p[0]:0x7f;
         if (n > 1)
         {
@@ -445,15 +555,99 @@ static void handle(follower_t*f)
             }
         }
     }
+    else if (f->reference_mode && cmd == CMD_FOLLOW_TARGET) {
+        float q[6], goals[6];
+        if (n!=24) err=SP_ERR_BAD_LEN;
+        else if (!f->gravity_mode || (f->enabled & 0x3f)!=0x3f || !gravity_bridge_ready() ||
+                 f->home.status!=GRAVITY_HOME_IDLE ||
+                 (f->follow!=0 && f->follow!=2)) err=SP_ERR_STATE;
+        else {
+            const bool gap=f->follow==0 ||
+                (uint32_t)(f->now-f->follow_last)>300u;
+            for (int i=0;i<6 && !err;++i) {
+                float dq; axis_t *a=&f->axis[i];
+                if (!fresh(f,i) || a->error!=1 ||
+                    !gravity_reference_joint_feedback(i,a->raw_pm,a->raw_dq,&q[i],&dq)) {
+                    err=SP_ERR_STATE;
+                    break;
+                }
+                const float target=sp_get_f32(p+4*i);
+                if (!isfinite(target) || fabsf(target)>3.1415927f) {
+                    err=SP_ERR_BAD_PAYLOAD;
+                    break;
+                }
+                if (gap) f->follow_target[i]=q[i];
+                goals[i]=f->follow_target[i]+wrap_pi(target-f->follow_target[i]);
+            }
+            if (!err) {
+                if (gap) { f->follow_start=f->now; f->align_settle_ms=0; }
+                memcpy(f->follow_goal,goals,sizeof(goals));
+                f->follow=2;
+                f->follow_releasing=false;
+                f->follow_last=f->now;
+            }
+        }
+    }
+    else if (cmd == CMD_FOLLOW_START || cmd == CMD_FOLLOW_TARGET || cmd == CMD_FOLLOW_ALIGN) {
+        const bool start=cmd==CMD_FOLLOW_START;
+        const bool align=cmd==CMD_FOLLOW_ALIGN;
+        if (f->reference_mode) {
+            reply(f,cmd,seq,3);
+            return;
+        }
+        float q[6], goals[6];
+        if (n!=(start?0:24)) err=SP_ERR_BAD_LEN;
+        else if (!f->gravity_mode || f->enabled!=0x7f || f->tx_fault || !gravity_bridge_ready() ||
+                 f->gravity.startup_scale<1.f || f->gravity.attached || f->gravity.payload_scale>0.f ||
+                 f->home.status!=GRAVITY_HOME_IDLE || ((start || align) ? f->follow!=0 : f->follow==0) ||
+                 (f->gripper.command.status!=GRAVITY_GRIPPER_IDLE &&
+                  f->gripper.command.status!=GRAVITY_GRIPPER_HOLDING)) err=SP_ERR_STATE;
+        else {
+            for (int i=0;i<6 && !err;++i) {
+                float dq, pm, kp, kd, tau;
+                const axis_t *a=&f->axis[i];
+                const bool ref=f->reference_mode;
+                const bool feedback_ok=ref ? gravity_reference_joint_feedback(i,a->raw_pm,a->raw_dq,&q[i],&dq) :
+                    gravity_joint_feedback(i,a->raw_pm,a->raw_dq,&q[i],&dq);
+                if (!fresh(f,i) || a->error!=1 || !feedback_ok ||
+                    ((start || align || f->follow==1) && fabsf(dq)>.05f)) { err=SP_ERR_STATE; break; }
+                goals[i]=start?q[i]:sp_get_f32(p+4*i);
+                if (!isfinite(goals[i]) ||
+                    (ref ? false : !gravity_home_motor_command(i,a->raw_pm,a->raw_dq,goals[i],0.f,0.f,&pm,&kp,&kd,&tau)) ||
+                    (ref ? ((start || align || f->follow==1 || f->follow==3) &&
+                            fabsf(goals[i]-q[i])>(align || f->follow==3 ?.25f:.03f)) :
+                           fabsf(goals[i]-q[i])>(align || f->follow==3 ?.25f:(start || f->follow==1)?.03f:.12f)) ||
+                    (f->follow==3 && goals[i]!=f->follow_goal[i]) ||
+                    (!start && f->follow==2 && fabsf(goals[i]-f->follow_goal[i])>.05f)) err=SP_ERR_BAD_PAYLOAD;
+            }
+            if (!fresh(f,6) || f->axis[6].error!=1 || !position_valid(f,6)) err=SP_ERR_STATE;
+            if (!err) {
+                if (start || align || f->follow==1) memcpy(f->follow_target,q,sizeof(q));
+                if (align || (!start && f->follow==1)) {
+                    f->follow_start=f->now;
+                    f->align_settle_ms=0;
+                }
+                memcpy(f->follow_goal,goals,sizeof(goals));
+                f->follow=start?1:align || f->follow==3?3:2;
+                f->follow_last=f->now;
+            }
+        }
+    }
     else if (cmd == CMD_GRIPPER) {
         if (!n || (p[0]==GRAVITY_GRIPPER_GRIP?n!=5:n!=1)) err=SP_ERR_BAD_LEN;
         else if (p[0]<GRAVITY_GRIPPER_OPEN || p[0]>GRAVITY_GRIPPER_GRIP) err=SP_ERR_BAD_PAYLOAD;
         else if (!f->gravity_mode || f->enabled!=0x7f || f->tx_fault || f->gravity.startup_scale<1.f ||
-                 f->gravity.attached || f->gravity.payload_scale>0.f || f->home.status==GRAVITY_HOME_ACTIVE) err=SP_ERR_STATE;
+                 f->gravity.attached || f->gravity.payload_scale>0.f ||
+                 (!f->reference_mode && f->follow) || f->home.status==GRAVITY_HOME_ACTIVE) err=SP_ERR_STATE;
         else {
             float shift;
             bool ok=gravity_gripper_shift(&shift);
-            for(int i=0;i<AXES;++i) ok=ok && fresh(f,i) && f->axis[i].error==1 && position_valid(f,i) && fabsf(f->axis[i].raw_dq)<=.05f;
+            for(int i=0;i<AXES;++i) {
+                bool axis_ok=fresh(f,i) && f->axis[i].error==1;
+                if (!f->reference_mode)
+                    axis_ok=axis_ok && position_valid(f,i) && fabsf(f->axis[i].raw_dq)<=.05f;
+                ok=ok && axis_ok;
+            }
             if (ok) {
                 gravity_gripper_config_t cfg={ros_gripper_open_xout,ros_gripper_closed_xout,shift,FEEDBACK_MS};
                 axis_t *a=&f->axis[6];
@@ -465,10 +659,14 @@ static void handle(follower_t*f)
     }
     else if (cmd == CMD_GRAVITY_HOME)
     {
+        if (f->reference_mode) {
+            reply(f,cmd,seq,3);
+            return;
+        }
         float q[6], dq[6];
         if (n) err=SP_ERR_BAD_LEN;
         else if (!f->gravity_mode || f->enabled!=0x7f || f->tx_fault ||
-                 f->home.status!=GRAVITY_HOME_IDLE ||
+                 f->home.status!=GRAVITY_HOME_IDLE || f->follow ||
                  f->gripper.command.status==GRAVITY_GRIPPER_MOVING || f->gripper.command.status==GRAVITY_GRIPPER_SETTLING ||
                  f->gravity.startup_scale<1.f || f->gravity.attached ||
                  f->gravity.payload_scale>0.f) err=SP_ERR_STATE;
@@ -486,17 +684,19 @@ static void handle(follower_t*f)
         if (n != 1) err = SP_ERR_BAD_LEN;
         else if (p[0] > 1) err = SP_ERR_BAD_PAYLOAD;
         else if (!f->gravity_mode || f->enabled != 0x7f || f->tx_fault ||
-                 f->home.status==GRAVITY_HOME_ACTIVE ||
+                 f->home.status==GRAVITY_HOME_ACTIVE || (!f->reference_mode && f->follow) ||
                  (p[0] && (f->gripper.command.status!=GRAVITY_GRIPPER_HOLDING || f->gripper.command.action!=GRAVITY_GRIPPER_GRIP ||
-                            fabsf(f->axis[6].raw_pm-f->gripper.command.target_rad)>.02f)) ||
+                            fabsf(f->axis[6].raw_pm-f->gripper.command.target_rad)>.2f)) ||
                  f->gravity.startup_scale < 1.f) err = SP_ERR_STATE;
         else
         {
-            for (int i = 0; i < AXES; ++i)
-                if (!fresh(f, i) || f->axis[i].error != 1 ||
-                        !isfinite(f->axis[i].dq) || fabsf(f->axis[i].dq) > .05f ||
-                        !position_valid(f,i))
-                    err = SP_ERR_STATE;
+            for (int i = 0; i < AXES; ++i) {
+                bool axis_ok=fresh(f, i) && f->axis[i].error == 1;
+                if (!f->reference_mode)
+                    axis_ok=axis_ok && isfinite(f->axis[i].dq) && fabsf(f->axis[i].dq) <= .05f &&
+                        position_valid(f,i);
+                if (!axis_ok) err = SP_ERR_STATE;
+            }
             if (!err)
             {
                 f->gravity.attached = p[0] != 0;
@@ -606,6 +806,134 @@ void follower_feedback(follower_t*f,
         a->seen = true;
     }
 }
+
+static bool reference_fresh(const follower_t *f, int i)
+{
+    const axis_t *a=&f->axis[i];
+    return a->seen && a->error==1 && f->now-a->feedback_ms<=100u &&
+           isfinite(a->raw_pm) && isfinite(a->raw_dq);
+}
+
+/* igh6_jxb-style local gravity path:
+ * - clear errors at 100 ms, start polling at 200 ms and retry enable forever;
+ * - feedback loss or a missing enabled axis removes FF/PD but never disables;
+ * - recovered feedback restarts the 4 s gravity ramp;
+ * - teleop target loss drops position control after 300 ms, not gravity. */
+static void reference_tick(follower_t *f, uint32_t now, uint32_t elapsed)
+{
+    if (f->boot_pending) {
+        const uint32_t age=now-f->boot_started;
+        if (!f->reference_clear_sent && age>=100u) {
+            special(f,0x7f,0xfb);
+            f->reference_clear_sent=true;
+        }
+        if (age<200u) return;
+        f->boot_pending=false;
+        f->phase=0;
+        f->reference_active=false;
+        f->gravity.attached=false;
+        gravity_control_reset(&f->gravity);
+    }
+    f->tx_fault=false;
+    f->stopped=false;
+    f->reason=0;
+    if (f->follow && now-f->follow_last>=300u) {
+        f->follow=0;
+        f->follow_releasing=false;
+    }
+
+    bool ready=true;
+    float q[6], dq[6];
+    for (int i=0;i<6;++i) {
+        if (!reference_fresh(f,i) ||
+            !gravity_reference_joint_feedback(i,f->axis[i].raw_pm,
+                f->axis[i].raw_dq,&q[i],&dq[i])) {
+            ready=false;
+            break;
+        }
+    }
+    if (!ready) {
+        f->reference_active=false;
+        f->follow_releasing=false;
+        f->gravity.attached=false;
+        gravity_control_reset(&f->gravity);
+    } else if (!f->reference_active) {
+        gravity_control_reset(&f->gravity);
+        f->gravity.attached=false;
+        f->reference_active=true;
+        for (int i=0;i<AXES;++i) f->axis[i].gravity_hold_pm=f->axis[i].raw_pm;
+    }
+
+    float joint_ff[6]={0};
+    float targets[AXES], kp[AXES]={0}, kd[AXES]={0}, tau[AXES]={0};
+    for (int i=0;i<AXES;++i)
+        targets[i]=isfinite(f->axis[i].raw_pm) ? f->axis[i].raw_pm : 0.f;
+    if (ready && f->reference_active && f->gravity_mode) {
+        float left=0.f;
+        if (reference_fresh(f,6))
+            (void)gravity_reference_left_position(f->axis[6].raw_pm,&left);
+        bool ok=gravity_control_step(&f->gravity,q,left,elapsed*.001f,joint_ff);
+        if (!ok) {
+            ready=false;
+            f->reference_active=false;
+            gravity_control_reset(&f->gravity);
+        } else {
+            const bool following=(f->follow==2);
+            const float s=fminf(1.f,(now-f->follow_start)/500.f);
+            for (int i=0;i<6 && ok;++i) {
+                axis_t *a=&f->axis[i];
+                if (following) {
+                    const float step=2.5f*elapsed*.001f;
+                    f->follow_target[i]+=fmaxf(-step,fminf(step,
+                        f->follow_goal[i]-f->follow_target[i]));
+                    ok=gravity_reference_follow_command(i,a->raw_pm,a->raw_dq,
+                        f->follow_target[i],joint_ff[i],s*s*(3.f-2.f*s),
+                        &targets[i],&kp[i],&kd[i],&tau[i]);
+                } else {
+                    ok=gravity_reference_gravity_command(i,a->raw_pm,a->raw_dq,
+                        a->gravity_hold_pm,joint_ff[i],&targets[i],&kp[i],&kd[i],&tau[i]);
+                }
+            }
+        }
+    }
+    if (!ready) {
+        for (int i=0;i<AXES;++i) {
+            kp[i]=kd[i]=tau[i]=0.f;
+            targets[i]=isfinite(f->axis[i].raw_pm) ? f->axis[i].raw_pm : 0.f;
+        }
+    }
+
+    /* Optional gripper motion remains independent of the six-axis teleop. */
+    if (f->gripper.command.status!=GRAVITY_GRIPPER_IDLE) {
+        axis_t *a=&f->axis[6];
+        gravity_gripper_feedback_t fb={true,a->feedback_ms,a->raw_pm,a->raw_dq,a->tau};
+        gravity_gripper_output_t out=gravity_gripper_step(&f->gripper,&fb,now);
+        if (out.command_valid) {
+            targets[6]=out.target_rad; kp[6]=out.kp; kd[6]=out.kd; tau[6]=0.f;
+        }
+    }
+
+    /* Enabled bits must reflect fresh feedback: a silent axis counts as not
+     * enabled, so the reference retry loop re-sends enable and no MIT command
+     * is issued from stale state. */
+    f->enabled=0;
+    for (int i=0;i<AXES;++i)
+        if (reference_fresh(f,i)) f->enabled |= (uint8_t)(1u<<i);
+    f->state = ready ? 1 : 0;
+
+    f->reference_retry=(uint8_t)((f->reference_retry+1u)%AXES);
+    const uint8_t retry=f->reference_retry;
+    for (int i=0;i<AXES;++i) {
+        if (i==retry && !(f->enabled & (1u<<i))) {
+            special(f,(uint8_t)(1u<<i),0xfc);
+            continue;
+        }
+        uint8_t d[8];
+        mit_pack(d,targets[i],0.f,kp[i],kd[i],tau[i],&axis_config[i]);
+        (void)send_can(f,i,d);
+    }
+}
+
 void follower_tick(follower_t*f, uint32_t now)
 {
     f->now = now;
@@ -615,8 +943,22 @@ void follower_tick(follower_t*f, uint32_t now)
         return;
     }
     f->last_control = now;
+    if (f->reference_mode) {
+        reference_tick(f,now,elapsed);
+        return;
+    }
+    if (f->boot_pending) {
+        const uint32_t age=now-f->boot_started;
+        if (f->tx_fault || f->stopped || elapsed>20u) { stop(f,4); return; }
+        if (age>=3000u) { stop(f,5); return; } /* No seven-axis readiness at boot. */
+        if (age>=500u && !f->reg_id && start_preflight(f,now)) {
+            f->boot_pending=false;
+            f->boot_local=true;
+        }
+    }
     if (f->checking) {
-        bool healthy=!f->tx_fault && !f->stopped && !f->enabled && now-f->last_frame<COMM_MS && elapsed<=20u;
+        bool healthy=!f->tx_fault && !f->stopped && !f->enabled &&
+            (f->boot_local || now-f->last_frame<COMM_MS) && elapsed<=20u;
         for (int i=0;i<AXES;++i)
             healthy=healthy && fresh(f,i) && f->axis[i].error==0 && fabsf(f->axis[i].raw_dq)<=.05f;
         if (!healthy || f->preflight.failed) { stop(f,4); return; }
@@ -648,7 +990,7 @@ void follower_tick(follower_t*f, uint32_t now)
     if (f->phase)
     {
         const bool gravity = f->gravity_mode;
-        if (gravity && (f->tx_fault || elapsed > 20u || now-f->last_frame>=COMM_MS))
+        if (gravity && (f->tx_fault || elapsed > 20u || (!f->boot_local && now-f->last_frame>=COMM_MS)))
         {
             stop(f, 4);
             return;
@@ -783,7 +1125,13 @@ void follower_tick(follower_t*f, uint32_t now)
             if (f->enabled) disable(f, 0x7f);
             return;
         }
-        if (now - f->last_frame > COMM_MS)
+        if (elapsed > 20)
+        {
+            stop(f, 4);
+            if (f->enabled) disable(f, 0x7f);
+            return;
+        }
+        if (host_required(f) && now - f->last_frame > COMM_MS && !release_follow(f,now))
         {
             const bool gravity = f->gravity_mode;
             stop(f, 3);
@@ -793,13 +1141,10 @@ void follower_tick(follower_t*f, uint32_t now)
         {
             stop(f, 2);
         }
-        if (elapsed > 20)
-        {
-            stop(f, 4);
-            if (f->enabled) disable(f, 0x7f);
-            return;
-        }
     }
+    if (f->follow==3 && now-f->follow_start>=12000u) { stop(f,4); return; }
+    if (f->follow && now-f->follow_last>=650u && !release_follow(f,now)) { stop(f,2); return; }
+    if (f->follow_releasing && now-f->follow_release_ms>=500u) f->follow_releasing=false;
     float joint_ff[6] = {0}, targets[AXES], kp[AXES], kd[AXES], tau[AXES];
     if (f->gravity_mode && f->enabled == 0x7f)
     {
@@ -814,9 +1159,25 @@ void follower_tick(follower_t*f, uint32_t now)
             home_status=gravity_home_step(&f->home,q,dq,now,&home_output);
             ok=home_status==GRAVITY_HOME_IDLE || home_status==GRAVITY_HOME_ACTIVE || home_status==GRAVITY_HOME_SUCCEEDED;
         }
+        bool settled=f->follow==3;
         for (int i=0;ok && i<AXES;++i) {
             axis_t *a=&f->axis[i];
-            if (i<6 && home_status!=GRAVITY_HOME_IDLE)
+            if (i<6 && f->follow_releasing) {
+                const float s=(now-f->follow_release_ms)/500.f;
+                const float gain=f->follow_release_gain*(1.f-s*s*(3.f-2.f*s));
+                ok=fabsf(f->follow_target[i]-q[i])<=.12f &&
+                    gravity_home_motor_command(i,a->raw_pm,a->raw_dq,f->follow_target[i],joint_ff[i],gain,
+                        &targets[i],&kp[i],&kd[i],&tau[i]);
+            } else if (i<6 && (f->follow==2 || f->follow==3)) {
+                const float s=fminf(1.f,(now-f->follow_start)/500.f);
+                const float step=.25f*elapsed*.001f;
+                if (s>=1.f) f->follow_target[i]+=fmaxf(-step,fminf(step,f->follow_goal[i]-f->follow_target[i]));
+                settled=settled && fabsf(f->follow_goal[i]-f->follow_target[i])<1e-5f &&
+                    fabsf(f->follow_goal[i]-q[i])<=.02f && fabsf(dq[i])<=.04f;
+                ok=fabsf(f->follow_target[i]-q[i])<=.12f &&
+                    gravity_home_motor_command(i,a->raw_pm,a->raw_dq,f->follow_target[i],joint_ff[i],s*s*(3.f-2.f*s),
+                        &targets[i],&kp[i],&kd[i],&tau[i]);
+            } else if (i<6 && home_status!=GRAVITY_HOME_IDLE)
                 ok=gravity_home_motor_command(i,a->raw_pm,a->raw_dq,home_output.target[i],joint_ff[i],home_output.gain_scale,
                     &targets[i],&kp[i],&kd[i],&tau[i]);
             else ok=gravity_motor_command(i,a->raw_pm,a->raw_dq,a->gravity_hold_pm,
@@ -835,6 +1196,10 @@ void follower_tick(follower_t*f, uint32_t now)
                 f->home.status=GRAVITY_HOME_INVALID_FEEDBACK;
             stop(f, 4);
             return;
+        }
+        if (f->follow==3) {
+            f->align_settle_ms=settled?f->align_settle_ms+elapsed:0;
+            if (f->align_settle_ms>=300u) f->follow=2;
         }
     }
     for (int i = 0; i < AXES; i++)

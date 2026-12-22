@@ -30,7 +30,7 @@ static follower_t f;
 static void boot(void) {
  usb_stream_init(); cls.TxState=0;submitted=rearmed=can_frames=0;submit_result=0;
  assert(follower_usb_init());dev->dev_state=0;dev->pClassData=NULL;
- follower_init(&f,(follower_io_t){can_send,clear,usb_stream_send},0);
+ follower_init(&f,(follower_io_t){can_send,clear,usb_stream_send,0},0);
  assert(can_frames==7 && !f.enabled && !f.phase);
 }
 static void connect(void) { dev->dev_state=3;dev->pClassData=&cls;assert(cb->Init()==0); }

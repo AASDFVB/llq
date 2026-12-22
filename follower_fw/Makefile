@@ -12,12 +12,27 @@ CORE=app/follower.c app/config.c app/serial_protocol.c app/gravity_control.c app
 SRC=app/can_tx.c bsp/uart_stream.c $(CORE) bsp/board.c vendor/system_stm32f4xx.c $(HALSRC)
 OBJ=$(addprefix build/,$(SRC:.c=.o)) build/vendor/startup_stm32f407xx.o
 all: $(TARGET).elf $(TARGET).bin
+boot-gravity: build/follower_boot_gravity.elf build/follower_boot_gravity.bin
+build/boot/board.o: bsp/board.c
+	@mkdir -p $(@D)
+	$(CC) $(FLAGS) -DFOLLOWER_BOOT_GRAVITY -MMD -MP -c $< -o $@
+build/follower_boot_gravity.elf: $(filter-out build/bsp/board.o,$(OBJ)) build/boot/board.o vendor/STM32F407xx_FLASH.ld
+	$(CC) $(CPU) -specs=nano.specs -specs=nosys.specs -Tvendor/STM32F407xx_FLASH.ld $(filter %.o,$^) -Wl,--gc-sections,-Map=build/follower_boot_gravity.map -lm -lc -o $@
+build/follower_boot_gravity.bin: build/follower_boot_gravity.elf
+	arm-none-eabi-objcopy -O binary $< $@
+-include build/boot/board.d
+.PHONY: boot-gravity
 build/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(FLAGS) -MMD -MP -c $< -o $@
 build/vendor/startup_stm32f407xx.o: vendor/startup_stm32f407xx.s
 	@mkdir -p $(@D)
 	$(CC) $(CPU) -c $< -o $@
+# Third-party ST HAL sources are not clean under -Wextra (unused 'Banks' parameter).
+# Keep our own app/bsp code strict and silence only the vendor HAL objects.
+build/vendor/Drivers/STM32F4xx_HAL_Driver/Src/%.o: vendor/Drivers/STM32F4xx_HAL_Driver/Src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(FLAGS) -Wno-unused-parameter -MMD -MP -c $< -o $@
 $(TARGET).elf: $(OBJ) vendor/STM32F407xx_FLASH.ld
 	$(CC) $(CPU) -specs=nano.specs -specs=nosys.specs -Tvendor/STM32F407xx_FLASH.ld $(OBJ) -Wl,--gc-sections,-Map=build/follower.map -lm -lc -o $@
 	arm-none-eabi-size $@

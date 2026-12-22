@@ -14,7 +14,7 @@ static void clear(void) {}
 static follower_t f;
 static void boot(uint32_t now) {
  tick=now; mask=0;txirq=false;can_frames=0;uart_stream_init();
- follower_init(&f,(follower_io_t){can_send,clear,uart_stream_send},now);
+ follower_init(&f,(follower_io_t){can_send,clear,uart_stream_send,0},now);
  assert(can_frames==7 && !f.enabled && !f.phase);
 }
 static void service(uint32_t now) { tick=now;uart_stream_service(&f,now);assert(!mask); }

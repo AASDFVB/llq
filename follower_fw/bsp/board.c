@@ -7,6 +7,20 @@
 static CAN_HandleTypeDef can[2];
 static follower_t app;
 static can_tx_t tx;
+#ifdef FOLLOWER_BOOT_GRAVITY
+/* CAN2 has four axes (J3..J6) but only three TX mailboxes. Queueing is
+ * required so the fourth axis is not dropped on every control tick. */
+#define BOOT_CAN_QUEUE 64u
+#define BOOT_CAN_MAX_AGE_MS 20u
+typedef struct {
+    uint16_t id;
+    uint8_t data[8];
+    uint32_t queued;
+} boot_can_frame_t;
+static boot_can_frame_t boot_queue[2][BOOT_CAN_QUEUE];
+static uint8_t boot_head[2], boot_tail[2];
+static uint32_t boot_can_drops;
+#endif
 static void diagnostic_masks(void)
 {
     if (can_diagnostics.first.magic == CAN_DIAG_MAGIC) return;
@@ -34,12 +48,14 @@ static bool tx_submit(unsigned b, uint16_t id, const uint8_t *data, unsigned *ma
     for (*mailbox = 0; *mailbox < 3; ++*mailbox) if (box & (1u << *mailbox)) return true;
     return false;
 }
+#ifndef FOLLOWER_BOOT_GRAVITY
 static void bus_fault(unsigned b, unsigned reason, uint32_t now)
 {
     diagnostic_masks();
     can_tx_record_fault(&tx, b, UINT32_MAX, 2, reason, 0, now);
     follower_transport_fault(&app);
 }
+#endif
 static void fatal(void)
 {
     __disable_irq();
@@ -50,12 +66,62 @@ static void fatal(void)
 static bool enqueue(uint8_t bus, uint16_t id, const uint8_t*d)
 {
     diagnostic_masks();
+#ifdef FOLLOWER_BOOT_GRAVITY
+    if (bus<1 || bus>2) return false;
+    unsigned b=bus-1u, next=(boot_head[b]+1u)%BOOT_CAN_QUEUE;
+    if (next==boot_tail[b]) {
+        ++boot_can_drops;
+        return false;
+    }
+    boot_queue[b][boot_head[b]].id=id;
+    memcpy(boot_queue[b][boot_head[b]].data,d,8);
+    boot_queue[b][boot_head[b]].queued=HAL_GetTick();
+    boot_head[b]=(uint8_t)next;
+    return true;
+#else
     return can_tx_enqueue(&tx, bus, id, d, HAL_GetTick());
+#endif
+}
+static uint32_t drops(void)
+{
+#ifdef FOLLOWER_BOOT_GRAVITY
+    return boot_can_drops;
+#else
+    return 0u;
+#endif
 }
 static void clear(void)
 {
+#ifdef FOLLOWER_BOOT_GRAVITY
+    for (unsigned b=0;b<2;++b) {
+        boot_head[b]=boot_tail[b]=0;
+        tx_abort(b);
+    }
+#else
     can_tx_cancel(&tx);
+#endif
 }
+#ifdef FOLLOWER_BOOT_GRAVITY
+static void boot_can_service(uint32_t now)
+{
+    for (unsigned b=0;b<2;++b) {
+        while (boot_head[b]!=boot_tail[b]) {
+            boot_can_frame_t *f=&boot_queue[b][boot_tail[b]];
+            if ((uint32_t)(now-f->queued)>BOOT_CAN_MAX_AGE_MS) {
+                boot_tail[b]=(uint8_t)((boot_tail[b]+1u)%BOOT_CAN_QUEUE);
+                ++boot_can_drops;
+                continue;
+            }
+            CAN_TxHeaderTypeDef h = {0};
+            uint32_t box = 0;
+            h.StdId = f->id; h.IDE = CAN_ID_STD; h.RTR = CAN_RTR_DATA; h.DLC = 8;
+            if (HAL_CAN_AddTxMessage(&can[b], &h, f->data, &box) != HAL_OK)
+                break;
+            boot_tail[b]=(uint8_t)((boot_tail[b]+1u)%BOOT_CAN_QUEUE);
+        }
+    }
+}
+#endif
 void SysTick_Handler(void)
 {
     HAL_IncTick();
@@ -197,7 +263,7 @@ int main(void)
     uart_stream_init();
     init();
     follower_io_t io = {
-        enqueue, clear, uart_stream_send
+        enqueue, clear, uart_stream_send, drops
     };
     can_tx_adapter_t adapter = {tx_status, tx_submit, tx_ack, tx_abort};
     can_tx_init(&tx, adapter);
@@ -205,11 +271,16 @@ int main(void)
      * hardware init, using current HAL time; no USB initialization or input. */
     uart_init();
     follower_init(&app, io, HAL_GetTick());
+#ifdef FOLLOWER_BOOT_GRAVITY
+    follower_request_boot_gravity(&app);
+#endif
     while (1)
     {
         uint32_t now = HAL_GetTick();
         diagnostic_masks();
+#ifndef FOLLOWER_BOOT_GRAVITY
         if (!can_tx_service(&tx, HAL_GetTick())) follower_transport_fault(&app);
+#endif
         for (int b = 0; b < 2; b++)
         {
             while (HAL_CAN_GetRxFifoFillLevel(&can[b], CAN_RX_FIFO0))
@@ -218,7 +289,9 @@ int main(void)
                 uint8_t d[8];
                 if (HAL_CAN_GetRxMessage(&can[b], CAN_RX_FIFO0, &h, d) != HAL_OK)
                 {
+#ifndef FOLLOWER_BOOT_GRAVITY
                     bus_fault(b, CAN_FAULT_RX_READ, HAL_GetTick());
+#endif
                     break;
                 }
                 if (h.IDE == CAN_ID_STD&&h.RTR == CAN_RTR_DATA)
@@ -228,15 +301,33 @@ int main(void)
             }
             if ((can[b].Instance->ESR & CAN_ESR_BOFF)||(can[b].Instance->RF0R & CAN_RF0R_FOVR0))
             {
+#ifdef FOLLOWER_BOOT_GRAVITY
+                static uint32_t recover_ms[2];
+                if (can[b].Instance->ESR & CAN_ESR_BOFF) {
+                    if (now-recover_ms[b]>=500u) {
+                        recover_ms[b]=now;
+                        (void)HAL_CAN_Stop(&can[b]);
+                        (void)HAL_CAN_Start(&can[b]);
+                    }
+                }
+                if (can[b].Instance->RF0R & CAN_RF0R_FOVR0)
+                    can[b].Instance->RF0R = CAN_RF0R_FOVR0;
+#else
                 bus_fault(b, (can[b].Instance->ESR & CAN_ESR_BOFF) ?
                           CAN_FAULT_BUS_OFF : CAN_FAULT_RX_OVERRUN, HAL_GetTick());
                 can[b].Instance->RF0R = CAN_RF0R_FOVR0;
+#endif
             }
         }
         uart_stream_service(&app, now);
         follower_key_sample(&app, HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET, now);
         follower_tick(&app, now);
         diagnostic_masks();
+#ifdef FOLLOWER_BOOT_GRAVITY
+        boot_can_service(now);
+#endif
+#ifndef FOLLOWER_BOOT_GRAVITY
         if (!can_tx_service(&tx, HAL_GetTick())) follower_transport_fault(&app);
+#endif
     }
 }

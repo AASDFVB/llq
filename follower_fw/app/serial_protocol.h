@@ -33,6 +33,12 @@ enum {
     CMD_GET_HOME = 0x10,
     CMD_GRIPPER = 0x11,
     CMD_GET_GRIPPER = 0x12,
+    CMD_FOLLOW_START = 0x13,
+    CMD_FOLLOW_TARGET = 0x14,
+    CMD_FOLLOW_STOP = 0x15,
+    CMD_GET_FOLLOW = 0x16,
+    CMD_FOLLOW_ALIGN = 0x17,
+    CMD_GET_DIAG = 0x18,
 };
 
 /* C 板 → PC */
@@ -46,6 +52,7 @@ enum {
     RSP_ROS_POSITION = 0x87,
     RSP_HOME = 0x88,
     RSP_GRIPPER = 0x89,
+    RSP_FOLLOW = 0x8a,
 };
 
 /* 错误码 */

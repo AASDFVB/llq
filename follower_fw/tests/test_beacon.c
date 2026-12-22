@@ -9,7 +9,7 @@ static bool send(const uint8_t *d,uint16_t n) { assert(n==72);memcpy(wire,d,n);+
 static bool can(uint8_t b,uint16_t id,const uint8_t *d) {(void)b;(void)id;(void)d;return true;}
 static void clear(void) {}
 int main(void) {
- follower_t f; follower_io_t io={can,clear,send};follower_init(&f,io,0);
+ follower_t f; follower_io_t io={can,clear,send,0};follower_init(&f,io,0);
  status_beacon_t b={0,0};uint32_t frame=f.last_frame,target=f.last_target;
  status_beacon_tick(&b,&f,499);assert(!sends);
  status_beacon_tick(&b,&f,500);assert(sends==1 && wire[0]==0xaa && wire[1]==RSP_STATUS && wire[2]==0 && wire[3]==66);

@@ -30,7 +30,7 @@ static bool serial(const uint8_t*d, uint16_t n)
     return true;
 }
 static follower_io_t io = {
-    can, clear, serial
+    can, clear, serial, 0
 };
 static void cmd(follower_t*f, uint8_t c, const uint8_t*p, uint8_t n, uint32_t t)
 {

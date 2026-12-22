@@ -28,7 +28,11 @@ static uint32_t follow(gravity_gripper_t *g, uint32_t start, float initial_pm, f
         const float last = out.target_rad;
         out = tick(g, start + dt, last);
         assert(out.command_valid && out.action == action && out.fault == GRAVITY_GRIPPER_NO_FAULT);
-        assert(out.kp == 40.0f && out.kd == 2.1f);
+        if (out.status == GRAVITY_GRIPPER_HOLDING) {
+            assert(out.kp == 40.0f && out.kd == 2.1f);
+        } else {
+            assert(out.kp == 20.0f && out.kd == 1.5f);
+        }
         assert(fabsf(out.target_rad - last) <= 0.007032f);
         assert(endpoint_pm >= initial_target ? out.target_rad >= last : out.target_rad <= last);
         if (out.status == GRAVITY_GRIPPER_HOLDING) {
@@ -59,7 +63,7 @@ static void trajectories_and_persistent_hold(void)
     at += 10;
     fb = sample(at, op + 0.01f);
     assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_CLOSE, NAN, &fb, at));
-    assert(gravity_gripper_step(&g, &fb, at).target_rad == op); /* No retarget to feedback. */
+    assert(gravity_gripper_step(&g, &fb, at).target_rad == fb.position_rad); /* Start from feedback. */
     at = follow(&g, at, fb.position_rad, cl, GRAVITY_GRIPPER_CLOSE);
     fb = sample(at, cl);
     assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_GRIP, 0.35f, &fb, at));
@@ -89,13 +93,9 @@ static void matching_grip_and_rejection(void)
     assert(out.status == GRAVITY_GRIPPER_HOLDING && out.target_rad == 0.0f);
 
     fb = sample(510, 0.03f);
-    assert(!gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_CLOSE, 0, &fb, 510));
+    assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_CLOSE, 0, &fb, 510));
     out = gravity_gripper_step(&g, &fb, 510);
-    assert(out.status == GRAVITY_GRIPPER_HOLDING && out.action == GRAVITY_GRIPPER_GRIP);
-    fb = sample(520, 0.01f);
-    assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_GRIP, 0.61f, &fb, 520));
-    out = gravity_gripper_step(&g, &fb, 520);
-    assert(out.status == GRAVITY_GRIPPER_MOVING && out.target_rad == 0.0f);
+    assert(out.status == GRAVITY_GRIPPER_MOVING && out.target_rad == 0.03f);
 }
 
 static void settling_uses_new_samples(void)
@@ -111,8 +111,10 @@ static void settling_uses_new_samples(void)
     for (uint32_t now = 1210; now < 1490; now += 10) {
         assert(tick(&g, now, endpoint).status == GRAVITY_GRIPPER_SETTLING);
     }
-    /* A newer sample outside tolerance resets the dwell. */
-    assert(tick(&g, 1490, endpoint - 0.021f).status == GRAVITY_GRIPPER_SETTLING);
+    /* A newer sample outside velocity tolerance resets the dwell. */
+    gravity_gripper_feedback_t moving = sample(1490, endpoint);
+    moving.velocity_rad_s = 0.05f;
+    assert(gravity_gripper_step(&g, &moving, 1490).status == GRAVITY_GRIPPER_SETTLING);
     for (uint32_t now = 1500; now < 1800; now += 10) {
         assert(tick(&g, now, endpoint).status == GRAVITY_GRIPPER_SETTLING);
     }
@@ -180,20 +182,16 @@ static void feedback_speed_margin(void)
     assert(g.fault_feedback.velocity_rad_s==5.01f);
 }
 
-static void obstruction_does_not_imply_grasp(void)
+static void large_obstruction_still_faults(void)
 {
     gravity_gripper_t g = {0};
     const float pm = 0.0f;
     gravity_gripper_feedback_t fb = sample(0, pm);
-    assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_GRIP, cfg.xout_minus_pm_rad + 0.05f,
+    assert(gravity_gripper_start(&g, &cfg, GRAVITY_GRIPPER_GRIP, cfg.xout_minus_pm_rad + 0.25f,
                                  &fb, 0));
-    for (uint32_t now = 10; now < 4000; now += 10) {
-        gravity_gripper_output_t out = tick(&g, now, pm);
-        assert(out.command_valid && out.status != GRAVITY_GRIPPER_HOLDING);
-    }
-    const gravity_gripper_output_t out = tick(&g, 4000, pm);
-    assert(out.fault == GRAVITY_GRIPPER_SETTLE_TIMEOUT && !out.command_valid);
-    assert(out.target_rad > 0.049f);
+    const gravity_gripper_output_t out = tick(&g, 800, pm);
+    assert(out.fault == GRAVITY_GRIPPER_TRACKING_ERROR && !out.command_valid);
+    assert(g.fault_target_rad > 0.15f);
 }
 
 static void active_motion_fault_retains_target(void)
@@ -215,7 +213,7 @@ int main(void)
     settling_uses_new_samples();
     safety_faults();
     feedback_speed_margin();
-    obstruction_does_not_imply_grasp();
+    large_obstruction_still_faults();
     active_motion_fault_retains_target();
     puts("gravity gripper tests OK");
     return 0;

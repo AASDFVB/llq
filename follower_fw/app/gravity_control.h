@@ -16,13 +16,25 @@ typedef struct {
 extern const gravity_calibration_t gravity_calibration;
 void gravity_bridge_clear(void);
 bool gravity_bridge_install(const float shifts[7]);
+bool gravity_bridge_install_configured(void);
 bool gravity_bridge_ready(void);
 bool gravity_gripper_shift(float *shift);
 bool gravity_left_position(float pm, float *left_m);
+bool gravity_reference_left_position(float pm, float *left_m);
 /* Diagnostic conversion only. Does not certify calibration or admit motion.
  * J0..J5 are radians; J6 is signed single-finger travel in metres. */
 bool gravity_preview_position(int i, float pm, float *position);
 bool gravity_joint_feedback(int i, float pm, float motor_dq, float *q, float *dq);
+bool gravity_reference_joint_feedback(int i, float pm, float motor_dq,
+                                      float *q, float *dq);
+bool gravity_reference_gravity_command(int i, float pm, float motor_dq,
+                                       float hold_pm, float joint_ff,
+                                       float *target_pm, float *kp, float *kd,
+                                       float *tau);
+bool gravity_reference_follow_command(int i, float pm, float motor_dq,
+                                      float joint_target, float joint_ff,
+                                      float gain_scale, float *target_pm,
+                                      float *kp, float *kd, float *tau);
 bool gravity_motor_command(int i, float pm, float motor_dq, float hold_pm,
                            float joint_ff, float scale, float *target_pm,
                            float *kp, float *kd, float *tau);

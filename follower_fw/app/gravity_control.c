@@ -1,6 +1,7 @@
 #include "gravity_control.h"
 #include "gravity_model.h"
 #include "gravity_ros_config.h"
+#include "reference_follow_sign.h"
 #include "gravity_home.h"
 #include <math.h>
 
@@ -18,6 +19,19 @@ bool gravity_bridge_install(const float shifts[7])
         if (!isfinite(shifts[i]) || fabsf(shifts[i])>.05f) return false;
         session_bridge.xout_minus_pm[i]=shifts[i];
     }
+    session_bridge.verified=true;
+    return true;
+}
+
+bool gravity_bridge_install_configured(void)
+{
+    for (int i=0;i<7;++i)
+        if (!isfinite(gravity_calibration.xout_minus_pm[i]) ||
+            fabsf(gravity_calibration.xout_minus_pm[i])>.05f)
+            return false;
+    gravity_bridge_clear();
+    for (int i=0;i<7;++i)
+        session_bridge.xout_minus_pm[i]=gravity_calibration.xout_minus_pm[i];
     session_bridge.verified=true;
     return true;
 }
@@ -48,6 +62,18 @@ bool gravity_left_position(float pm, float *left_m)
     return true;
 }
 
+bool gravity_reference_left_position(float pm, float *left_m)
+{
+    const gravity_calibration_t *c = &session_bridge;
+    if (!c->verified || !isfinite(pm) || !isfinite(c->xout_minus_pm[6]))
+        return false;
+    const float fraction = (pm + c->xout_minus_pm[6] - ros_gripper_closed_xout) /
+        (ros_gripper_open_xout - ros_gripper_closed_xout);
+    if (!isfinite(fraction)) return false;
+    *left_m = -ros_finger_travel * fminf(1.f, fmaxf(0.f, fraction));
+    return true;
+}
+
 bool gravity_ranges_match(int i, float pmax, float vmax, float tmax)
 {
     return i >= 0 && i < 7 && pmax == ros_pmax[i] &&
@@ -63,6 +89,63 @@ bool gravity_joint_feedback(int i, float pm, float motor_dq, float *q, float *dq
     *q = (pm + session_bridge.xout_minus_pm[i])/scale + ros_xout_offset[i];
     *dq = motor_dq / scale;
     return isfinite(*q) && isfinite(*dq) && *q >= ros_qmin[i] && *q <= ros_qmax[i];
+}
+
+bool gravity_reference_joint_feedback(int i, float pm, float motor_dq,
+                                      float *q, float *dq)
+{
+    if (i < 0 || i >= 6 || !session_bridge.verified ||
+        !isfinite(pm) || !isfinite(motor_dq) ||
+        !isfinite(session_bridge.xout_minus_pm[i])) return false;
+    const float scale = ros_direction[i] * ros_ratio[i];
+    *q = (pm + session_bridge.xout_minus_pm[i])/scale + ros_xout_offset[i];
+    *dq = motor_dq / scale;
+    return isfinite(*q) && isfinite(*dq);
+}
+
+/* Original firmware motor-side limits, applied as saturation in the
+ * reference-style path: J0 10, J1 54, J2 28, J3 28, J4 28, J5 10 N.m. */
+static float reference_feedforward_limit(int i)
+{
+    return fminf(ros_effort[i]/ros_ratio[i], ros_tmax[i]);
+}
+
+/* Reference-board local gravity: position hold is not active; only a
+ * clamped local gravity feedforward is sent. */
+bool gravity_reference_gravity_command(int i, float pm, float motor_dq,
+                                       float hold_pm, float joint_ff,
+                                       float *target_pm, float *kp, float *kd,
+                                       float *tau)
+{
+    float q, dq;
+    if (i < 0 || i >= 6 || !gravity_reference_joint_feedback(i,pm,motor_dq,&q,&dq) ||
+        !isfinite(hold_pm) || !isfinite(joint_ff)) return false;
+    const float r=ros_ratio[i];
+    *target_pm=hold_pm;
+    *kp=0.f;
+    *kd=0.f;
+    const float limit=reference_feedforward_limit(i);
+    *tau=fmaxf(-limit,fminf(limit,ros_direction[i]*joint_ff/r));
+    return isfinite(*target_pm) && isfinite(*tau);
+}
+
+bool gravity_reference_follow_command(int i, float pm, float motor_dq,
+                                      float joint_target, float joint_ff,
+                                      float gain_scale, float *target_pm,
+                                      float *kp, float *kd, float *tau)
+{
+    float q, dq;
+    if (i < 0 || i >= 6 || !gravity_reference_joint_feedback(i,pm,motor_dq,&q,&dq) ||
+        !isfinite(joint_target) || !isfinite(joint_ff) ||
+        !isfinite(gain_scale) || gain_scale < 0.f || gain_scale > 1.f) return false;
+    const float r=ros_ratio[i];
+    const float follow_target=reference_follow_sign[i]*joint_target;
+    *target_pm=ros_direction[i]*r*(follow_target-ros_xout_offset[i])-session_bridge.xout_minus_pm[i];
+    *kp=(ros_kp[i]+gain_scale*(gravity_home_kp[i]-ros_kp[i]))/(r*r);
+    *kd=(ros_kd[i]+gain_scale*(gravity_home_kd[i]-ros_kd[i]))/(r*r);
+    const float limit=reference_feedforward_limit(i);
+    *tau=fmaxf(-limit,fminf(limit,ros_direction[i]*joint_ff/r));
+    return isfinite(*target_pm) && isfinite(*kp) && isfinite(*kd) && isfinite(*tau);
 }
 
 /* Use ROS CLI normal arm gains, not the temporary home gains, and respect
