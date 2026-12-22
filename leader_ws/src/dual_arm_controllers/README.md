@@ -125,6 +125,27 @@ policy (fresh healthy feedback in strict mode). Activation rejects invalid confi
 interfaces or unusable physical feedback. Configure conservative effort limits and hardware bounds;
 strict mode has no spring, and reference mode has the fixed ±6.28 soft-limit spring above.
 
+## Motion services (strict mode only)
+
+Created at configure only when `home_enabled` is true, which `dual_arm_bringup` sets for a real
+launch with `enable_home:=true` (strict mode; `reference_runtime` must be false). All are
+`std_srvs/srv/Trigger`; `success=true` means *queued*, never *completed*.
+
+| Service | Effect |
+|---|---|
+| `/leader/home` | Move to the software zero (`0 rad` of the configured offsets) |
+| `/leader/record_point` | Store the current pose as point A (in memory only) |
+| `/leader/goto_point` | Move to the recorded point A |
+| `/leader/cancel_home`, `/leader/cancel_point` | Cancel a queued/running motion and latch the current pose |
+
+Shared motion rules: a request is dropped unless every axis has `|v| <= 0.05 rad/s`; the goal must
+lie inside `home_lower`/`home_upper`; the trajectory is a quintic minimum-jerk blend from the current
+pose with `T = max(1, 2*max|dq|/0.75)` (peak reference speed <= 0.703125 rad/s); `kp=30`/`kd=2.0`
+during motion while gravity feedforward continues; after the trajectory the goal is held 1 s, then
+`target = current pose` and the configured gains are restored. Arrival is **time-based, not
+measured**, there is no obstacle avoidance and no straight-line guarantee. The recorded point is lost
+on restart. Any fault sets the motion state inactive and zeroes commands.
+
 ## First-fault evidence (no control-policy change)
 
 Each activation resets a per-instance first-fault latch. On the first update fault, the controller

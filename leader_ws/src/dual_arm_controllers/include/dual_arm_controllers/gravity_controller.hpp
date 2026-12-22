@@ -7,6 +7,7 @@
 #include <realtime_tools/realtime_publisher.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <atomic>
+#include <mutex>
 #include <vector>
 #include <chrono>
 
@@ -57,11 +58,17 @@ private:
   std::array<std::array<double, 7>, kJoints> feedback_{};
   AxisValues q_{}, v_{}, gravity_{}, target_{};
   // Service callbacks only post requests; update owns feedback and trajectory state.
-  enum class Home {inactive, ready, requested, running, cancel};
+  // requested_zero = /leader/home, requested_point = /leader/goto_point.
+  enum class Home {inactive, ready, requested_zero, requested_point, running, cancel};
   std::atomic<Home> home_{Home::inactive};
   using Trigger = std_srvs::srv::Trigger;
-  rclcpp::Service<Trigger>::SharedPtr home_service_, cancel_home_service_;
-  AxisValues home_lower_{}, home_upper_{}, home_start_{};
+  rclcpp::Service<Trigger>::SharedPtr home_service_, cancel_home_service_,
+    record_point_service_, goto_point_service_, cancel_point_service_;
+  AxisValues home_lower_{}, home_upper_{}, home_start_{}, goal_{}, point_{};
+  // point_ is written by /leader/record_point (service thread) and read by update();
+  // the mutex only guards the six-double copy, never any I/O.
+  std::atomic<bool> point_valid_{false};
+  std::mutex point_mutex_;
   double home_elapsed_{}, home_duration_{};
   void update_home(double seconds, ControlParameters & command_parameters);
   bool fault_{false};

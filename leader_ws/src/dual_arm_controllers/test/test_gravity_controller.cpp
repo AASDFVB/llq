@@ -295,6 +295,75 @@ TEST_F(ControllerTest, MockHomeMovesTowardZeroCancelsAndRejectsAfterFeedbackLoss
   EXPECT_DOUBLE_EQ(command[2], 0.);
   EXPECT_FALSE(call(home));
 }
+TEST_F(ControllerTest, MockPointRecordGotoCancelAndRejections)
+{
+  auto node = controller.get_node();
+  node->set_parameter(rclcpp::Parameter("home_enabled", true));
+  node->set_parameter(rclcpp::Parameter("home_lower", std::vector<double>(6, -3.)));
+  node->set_parameter(rclcpp::Parameter("home_upper", std::vector<double>(6, 3.)));
+  ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
+  auto client_node = std::make_shared<rclcpp::Node>("mock_point_test_client");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  executor.add_node(client_node);
+  using Trigger = std_srvs::srv::Trigger;
+  auto record = client_node->create_client<Trigger>("/leader/record_point");
+  auto go = client_node->create_client<Trigger>("/leader/goto_point");
+  auto cancel = client_node->create_client<Trigger>("/leader/cancel_point");
+  auto call = [&](const auto & client) {
+    auto reply = client->async_send_request(std::make_shared<Trigger::Request>());
+    return executor.spin_until_future_complete(reply, std::chrono::seconds(2)) ==
+      rclcpp::FutureReturnCode::SUCCESS && reply.get()->success;
+  };
+  auto tick = [&]() { return controller.update(rclcpp::Time(0), rclcpp::Duration::from_seconds(.005)); };
+  ASSERT_TRUE(record->wait_for_service(std::chrono::seconds(2)));
+  ASSERT_TRUE(go->wait_for_service(std::chrono::seconds(2)));
+  ASSERT_TRUE(cancel->wait_for_service(std::chrono::seconds(2)));
+  // Inactive controller and missing point are both rejected.
+  EXPECT_FALSE(call(record));
+  EXPECT_FALSE(call(go));
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(tick(), controller_interface::return_type::OK);
+  EXPECT_FALSE(call(go));
+  // Record point A at the current pose (q = 1.0 + 0.1*i).
+  ASSERT_TRUE(call(record));
+  // Recording while the arm moves is rejected.
+  state[1] = .2;
+  ASSERT_EQ(tick(), controller_interface::return_type::OK);
+  EXPECT_FALSE(call(record));
+  state[1] = 0.;
+  // Simulate the arm moved away to pose B.
+  for (std::size_t j = 0; j < kJoints; ++j) { state[j*7] = .2; }
+  ASSERT_EQ(tick(), controller_interface::return_type::OK);
+  // Return to A: queued once, kp raised during motion.
+  ASSERT_TRUE(call(go));
+  EXPECT_FALSE(call(go));
+  for (int i = 0; i < 200; ++i) {
+    ASSERT_EQ(tick(), controller_interface::return_type::OK);
+    for (std::size_t j = 0; j < kJoints; ++j) { state[j*7] = command[j*5]; }
+  }
+  // Still travelling to A: duration is max(1, 2*max|dq|/.75) ~ 3.5 s and 200 ticks is 1 s.
+  EXPECT_GT(command[0], .2);
+  EXPECT_LT(command[0], 1.0);
+  EXPECT_DOUBLE_EQ(command[2], 30.);
+  // Cancel latches the current pose and restores the configured gains.
+  ASSERT_TRUE(call(cancel));
+  ASSERT_EQ(tick(), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command[0], state[0]);
+  EXPECT_DOUBLE_EQ(command[2], 2.);
+  // Full run reaches A, then gravity compensation is restored.
+  ASSERT_TRUE(call(go));
+  for (int i = 0; i < 6000; ++i) {
+    ASSERT_EQ(tick(), controller_interface::return_type::OK);
+    for (std::size_t j = 0; j < kJoints; ++j) { state[j*7] = command[j*5]; }
+  }
+  EXPECT_NEAR(command[0], 1.0, .025);
+  EXPECT_DOUBLE_EQ(command[2], 2.);
+  // A recorded point outside the configured limits is refused at record time.
+  for (std::size_t j = 0; j < kJoints; ++j) { state[j*7] = 3.5; }
+  ASSERT_EQ(tick(), controller_interface::return_type::OK);
+  EXPECT_FALSE(call(record));
+}
 TEST_F(ControllerTest, FirstInvalidFeedbackSnapshotSurvivesZeroAndLaterFaults)
 {
   ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);

@@ -117,25 +117,84 @@ controller_interface::CallbackReturn GravityController::on_configure(const rclcp
       home_service_ = get_node()->create_service<Trigger>("/leader/home",
         [this](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr response) {
           auto expected = Home::ready;
-          response->success = home_.compare_exchange_strong(expected, Home::requested);
+          response->success = home_.compare_exchange_strong(expected, Home::requested_zero);
           response->message = response->success ? "Home queued; not a completion signal" :
             "Controller inactive, faulted, or request already in progress";
         });
+      const auto cancel_motion = [this](Trigger::Response::SharedPtr response) {
+        auto expected = home_.load();
+        while (expected == Home::requested_zero || expected == Home::requested_point ||
+               expected == Home::running) {
+          if (home_.compare_exchange_weak(expected, Home::cancel)) {
+            response->success = true;
+            response->message = "Motion cancel queued";
+            return;
+          }
+        }
+        response->message = "No motion to cancel";
+      };
       cancel_home_service_ = get_node()->create_service<Trigger>("/leader/cancel_home",
+        [cancel_motion](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr response) {
+          cancel_motion(response);
+        });
+      cancel_point_service_ = get_node()->create_service<Trigger>("/leader/cancel_point",
+        [cancel_motion](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr response) {
+          cancel_motion(response);
+        });
+      // Record the current pose as point A. In-memory only: lost on restart.
+      record_point_service_ = get_node()->create_service<Trigger>("/leader/record_point",
         [this](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr response) {
-          auto expected = home_.load();
-          while (expected == Home::requested || expected == Home::running) {
-            if (home_.compare_exchange_weak(expected, Home::cancel)) {
-              response->success = true;
-              response->message = "Home cancel queued";
+          if (home_.load() != Home::ready) {
+            response->message = "Controller inactive, faulted, or a motion is in progress";
+            return;
+          }
+          if (std::any_of(v_.begin(), v_.end(), [](double v) { return std::abs(v) > .05; })) {
+            response->message = "Arm is moving; stop before recording";
+            return;
+          }
+          for (std::size_t i = 0; i < kJoints; ++i) {
+            if (!(q_[i] >= home_lower_[i] && q_[i] <= home_upper_[i])) {
+              response->message = "Current pose is outside the configured joint limits";
               return;
             }
           }
-          response->message = "No home to cancel";
+          {
+            std::lock_guard<std::mutex> lock(point_mutex_);
+            point_ = q_;
+          }
+          point_valid_.store(true);
+          response->success = true;
+          response->message = "Point recorded (in memory only)";
+        });
+      goto_point_service_ = get_node()->create_service<Trigger>("/leader/goto_point",
+        [this](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr response) {
+          if (!point_valid_.load()) {
+            response->message = "No point recorded";
+            return;
+          }
+          AxisValues goal;
+          {
+            std::lock_guard<std::mutex> lock(point_mutex_);
+            goal = point_;
+          }
+          for (std::size_t i = 0; i < kJoints; ++i) {
+            if (!(goal[i] >= home_lower_[i] && goal[i] <= home_upper_[i])) {
+              response->message = "Recorded point is outside the configured joint limits";
+              return;
+            }
+          }
+          auto expected = Home::ready;
+          response->success = home_.compare_exchange_strong(expected, Home::requested_point);
+          response->message = response->success ? "Point move queued; not a completion signal" :
+            "Controller inactive, faulted, or request already in progress";
         });
     } else {
       home_service_.reset();
       cancel_home_service_.reset();
+      record_point_service_.reset();
+      goto_point_service_.reset();
+      cancel_point_service_.reset();
+      point_valid_.store(false);
     }
     return controller_interface::CallbackReturn::SUCCESS;
   } catch (const std::exception & e) {
@@ -247,15 +306,33 @@ void GravityController::update_home(double seconds, ControlParameters & command_
     home_.store(Home::ready);
     return;
   }
-  if (phase == Home::requested) {
+  if (phase == Home::requested_zero || phase == Home::requested_point) {
     if (std::any_of(v_.begin(), v_.end(), [](double v) { return std::abs(v) > .05; })) {
       home_.compare_exchange_strong(phase, Home::ready);
       return;
     }
+    if (phase == Home::requested_point) {
+      if (!point_valid_.load()) {
+        home_.compare_exchange_strong(phase, Home::ready);
+        return;
+      }
+      std::lock_guard<std::mutex> lock(point_mutex_);
+      goal_ = point_;
+    } else {
+      goal_.fill(0.);
+    }
+    for (std::size_t i = 0; i < kJoints; ++i) {
+      if (!(goal_[i] >= home_lower_[i] && goal_[i] <= home_upper_[i])) {
+        home_.compare_exchange_strong(phase, Home::ready);
+        return;
+      }
+    }
     if (!home_.compare_exchange_strong(phase, Home::running)) { return; }
     home_start_ = q_;
     home_duration_ = 1.;
-    for (double q : q_) { home_duration_ = std::max(home_duration_, 2. * std::abs(q) / .75); }
+    for (std::size_t i = 0; i < kJoints; ++i) {
+      home_duration_ = std::max(home_duration_, 2. * std::abs(q_[i] - goal_[i]) / .75);
+    }
     home_elapsed_ = 0.;
     target_ = q_;
     phase = Home::running;
@@ -264,7 +341,7 @@ void GravityController::update_home(double seconds, ControlParameters & command_
   const double s = std::clamp(home_elapsed_ / home_duration_, 0., 1.);
   const double blend = s*s*s*(10. + s*(-15. + 6.*s));
   for (std::size_t i = 0; i < kJoints; ++i) {
-    target_[i] = home_start_[i] * (1. - blend);
+    target_[i] = home_start_[i] + (goal_[i] - home_start_[i]) * blend;
   }
   home_elapsed_ += std::min(seconds, .01);
   if (home_elapsed_ >= home_duration_ + 1.0) {
