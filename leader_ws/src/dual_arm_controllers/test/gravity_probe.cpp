@@ -10,10 +10,10 @@ int main(int argc, char ** argv)
   if (argc != 2) { std::cerr << "usage: gravity_probe model.urdf < positions.txt\n"; return 2; }
   try {
     std::vector<std::string> names;
-    for (int i = 0; i < 7; ++i) { names.push_back("j" + std::to_string(i) + "_joint"); }
+    for (int i = 0; i < 6; ++i) { names.push_back("j" + std::to_string(i) + "_joint"); }
     dual_arm_controllers::GravityModel model(argv[1], names);
     std::cout << std::setprecision(17);
-    std::array<double, 7> q{}, g{};
+    std::array<double, 6> q{}, g{};
     while (std::cin >> q[0]) {
       for (std::size_t i = 1; i < q.size(); ++i) {
         if (!(std::cin >> q[i])) { std::cerr << "incomplete sample\n"; return 2; }

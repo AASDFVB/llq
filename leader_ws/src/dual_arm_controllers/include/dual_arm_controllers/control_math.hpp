@@ -9,13 +9,13 @@
 
 namespace dual_arm_controllers
 {
-constexpr std::size_t kJoints = 7;
+constexpr std::size_t kJoints = 6;
 using AxisValues = std::array<double, kJoints>;
 
 struct ControlParameters
 {
   AxisValues gravity_gains{}, gravity_gains_negative{}, gravity_phase{};
-  AxisValues kp{}, kd{0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2};
+  AxisValues kp{}, kd{0.2, 0.2, 0.2, 0.2, 0.2, 0.2};
   AxisValues effort_limits{};
   double ramp_seconds{4.0};
   double feedback_timeout{0.1};

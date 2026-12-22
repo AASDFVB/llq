@@ -6,8 +6,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'src/dual_arm_teleop'))
-from dual_arm_teleop.protocol import build_frame, StreamParser, parse_status
+sys.path.insert(0, str(ROOT/'tools'))
+from llq_wire.protocol import build_frame, StreamParser, parse_status
 
 DRIVER = r'''
 #include "follower.h"
@@ -15,7 +15,7 @@ DRIVER = r'''
 static bool can_send(uint8_t b,uint16_t id,const uint8_t*d){(void)b;(void)id;(void)d;return true;}
 static void clear(void){}
 static bool serial_send(const uint8_t*d,uint16_t n){for(int i=0;i<n;i++)printf("%02x",d[i]);puts("");return true;}
-int main(void){follower_t f;follower_io_t io={can_send,clear,serial_send};follower_init(&f,io,100);unsigned x;while(scanf("%2x",&x)==1)follower_receive(&f,(uint8_t)x,100);return 0;}
+int main(void){follower_t f;follower_io_t io={can_send,clear,serial_send,0};follower_init(&f,io,100);unsigned x;while(scanf("%2x",&x)==1)follower_receive(&f,(uint8_t)x,100);return 0;}
 '''
 
 
@@ -25,10 +25,15 @@ def main():
         exe = Path(tmp)/'driver'
         driver.write_text(DRIVER)
         app = ROOT/'follower_fw/app'
+        # Mirror follower_fw/Makefile CORE: follower.c now depends on the
+        # gravity/home/gripper/preflight modules, so link the whole app core.
+        core = ['follower.c', 'config.c', 'serial_protocol.c', 'gravity_control.c',
+                'gravity_model.c', 'gravity_home.c', 'gravity_gripper.c',
+                'gravity_preflight.c', 'local_key.c', 'status_beacon.c']
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                        '-I'+str(app), str(driver), str(app/'follower.c'),
-                        str(app/'config.c'), str(app/'serial_protocol.c'),
-                        '-lm', '-o', str(exe)], check=True)
+                        '-I'+str(app), str(driver)] +
+                       [str(app/name) for name in core] +
+                       ['-lm', '-o', str(exe)], check=True)
         requests = [build_frame(8, 37), build_frame(3, 38),
                     build_frame(1, 39, b'\x00'), build_frame(0x70, 40)]
         # Include noise and a corrupted CRC to ensure they do not emit replies.

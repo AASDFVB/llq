@@ -11,10 +11,11 @@ double number(const std::string&s){size_t n;double v=std::stod(s,&n);if(n!=s.siz
 uint32_t id(const std::string&s){size_t n;auto v=std::stoul(s,&n,0);if(n!=s.size()||v<1||v>2047)throw std::invalid_argument("invalid standard CAN id");return static_cast<uint32_t>(v);}
 }
 LeaderSystem::~LeaderSystem()=default;
-CB LeaderSystem::on_init(const hardware_interface::HardwareInfo &info){
-  if(SystemInterface::on_init(info)!=CB::SUCCESS)return CB::ERROR;
+CB LeaderSystem::on_init(const hardware_interface::HardwareComponentInterfaceParams &params){
+  if(SystemInterface::on_init(params)!=CB::SUCCESS)return CB::ERROR;
+  const auto &info=params.hardware_info;
   try{
-    if(info.joints.size()!=7)throw std::invalid_argument("LeaderSystem requires exactly 7 joints");
+    if(info.joints.size()!=6)throw std::invalid_argument("LeaderSystem requires exactly 6 joints");
     const auto& hp=info.hardware_parameters;
     type_=param(hp,"transport","mock");device_=param(hp,"device","");
     if(type_!="mock"&&type_!="damiao"&&type_!="socketcan")throw std::invalid_argument("invalid transport");
@@ -39,7 +40,7 @@ CB LeaderSystem::on_init(const hardware_interface::HardwareInfo &info){
     }
     // An outgoing motor ID must not alias a feedback ID on this bus.
     for(auto m:motors)if(feedback.count(m))throw std::invalid_argument("motor and feedback CAN ids overlap");
-    states_.assign(7,{});commands_.assign(7,{});for(auto&s:states_)s[4]=std::numeric_limits<double>::infinity();
+    states_.assign(6,{});commands_.assign(6,{});for(auto&s:states_)s[4]=std::numeric_limits<double>::infinity();
   }catch(const std::exception&e){RCLCPP_ERROR(rclcpp::get_logger("LeaderSystem"),"configuration rejected: %s",e.what());return CB::ERROR;}
   return CB::SUCCESS;
 }

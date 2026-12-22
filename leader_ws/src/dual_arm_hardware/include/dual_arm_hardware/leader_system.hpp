@@ -9,7 +9,9 @@ class LeaderSystem : public hardware_interface::SystemInterface {
   // Host fixture supplies all frame IO; production default never opens mock devices.
   explicit LeaderSystem(ReferenceBus::IO io) : reference_io_(std::move(io)),reference_fixture_(true) {}
   ~LeaderSystem() override;
-  hardware_interface::CallbackReturn on_init(const hardware_interface::HardwareInfo &) override;
+  // Jazzy: the HardwareInfo overload is deprecated; the framework calls the params one.
+  hardware_interface::CallbackReturn on_init(
+    const hardware_interface::HardwareComponentInterfaceParams &) override;
   std::vector<hardware_interface::StateInterface> export_state_interfaces() override;
   std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
   hardware_interface::CallbackReturn on_configure(const rclcpp_lifecycle::State &) override;

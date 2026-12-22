@@ -6,7 +6,7 @@ import copy
 import math
 import xml.etree.ElementTree as ET
 
-NAMES = [f'j{i}_joint' for i in range(7)]
+NAMES = [f'j{i}_joint' for i in range(6)]
 
 
 def number(value, label):
@@ -28,10 +28,10 @@ def validate(cfg, real=False):
         raise ValueError('reference_runtime belongs at profile top level, not controller')
     joints = cfg.get('joints', [])
     if [j.get('name') for j in joints] != NAMES:
-        raise ValueError('exactly seven ordered joints j0_joint..j6_joint required')
+        raise ValueError('exactly six ordered joints j0_joint..j5_joint required')
     for key in ('motor_id', 'feedback_id'):
         ids = [j[key] for j in joints]
-        if len(set(ids)) != 7 or any(type(i) is not int for i in ids):
+        if len(set(ids)) != 6 or any(type(i) is not int for i in ids):
             raise ValueError(f'duplicate or noninteger {key}')
     if set(j['motor_id'] for j in joints) & set(j['feedback_id'] for j in joints):
         raise ValueError('motor and feedback CAN IDs must not overlap')
@@ -55,15 +55,15 @@ def validate(cfg, real=False):
             raise ValueError(f'{removed} removed; use MIT kp/kd without mode switching')
     for key in ('gravity_gains', 'kp', 'kd'):
         a = cfg['controller'][key]
-        if len(a) != 7 or any(number(x, key) < 0 for x in a):
-            raise ValueError(f'{key} must contain seven nonnegative values')
+        if len(a) != 6 or any(number(x, key) < 0 for x in a):
+            raise ValueError(f'{key} must contain six nonnegative values')
     for key in ('gravity_gains_negative', 'gravity_phase'):
         if key in cfg['controller']:
             a = cfg['controller'][key]
             if key == 'gravity_gains_negative' and len(a) == 0:
                 continue
-            if len(a) != 7 or any(not math.isfinite(number(x, key)) for x in a):
-                raise ValueError(f'{key} must contain seven finite values')
+            if len(a) != 6 or any(not math.isfinite(number(x, key)) for x in a):
+                raise ValueError(f'{key} must contain six finite values')
             if key == 'gravity_gains_negative' and any(x < 0 for x in a):
                 raise ValueError('negative gravity gains must be nonnegative')
     for i, j in enumerate(joints):
@@ -85,10 +85,10 @@ def validate(cfg, real=False):
     return cfg
 
 
-def compose(model_xml, cfg, model_path, real=False, *, with_follower=True, enable_home=False):
+def compose(model_xml, cfg, model_path, real=False, *, enable_home=False):
     cfg = validate(cfg, real)
     if enable_home:
-        if not real or with_follower or cfg['reference_runtime']:
+        if not real or cfg['reference_runtime']:
             raise ValueError('Real home requires standalone leader with strict runtime')
         checks = cfg.get('commissioning', {})
         required = ('motor_ranges_verified', 'calibration_verified', 'mechanical_limits_verified',

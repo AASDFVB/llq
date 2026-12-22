@@ -1,6 +1,8 @@
 # Single gravity feedforward + motor MIT kp/kd. Not commissioned for real hardware.
+# transport: the real leader runs on SocketCAN (PCAN can0). The legacy damiao
+# serial transport is still implemented in dual_arm_hardware but is not used.
 commissioned: false
-transport: damiao
+transport: socketcan
 device: ''
 bitrate: 1000000
 feedback_timeout: 0.2
@@ -77,18 +79,6 @@ joints:
   effort_limit: 5.0
   lower: -6.28
   upper: 6.28
-- name: j6_joint
-  motor_id: 7
-  feedback_id: 23
-  p_max: 12.5664
-  v_max: 30.0
-  t_max: 10.0
-  direction: 1.0
-  scale: 1.0
-  offset: 0.0
-  effort_limit: 5.0
-  lower: -6.28
-  upper: 6.28
 controller:
   gravity_gains:
   - 0.0
@@ -97,10 +87,8 @@ controller:
   - 0.3
   - 0.3
   - 0.0
-  - 0.0
   ramp_seconds: 4.0
   kp:
-  - 0.0
   - 0.0
   - 0.0
   - 0.0
@@ -113,7 +101,6 @@ controller:
   - 1.8
   - 1.3
   - 0.6
-  - 0.4
   - 0.4
 commissioning:
   motor_ranges_verified: false

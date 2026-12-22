@@ -15,7 +15,7 @@ ControlParameters parameters()
 TEST(ControlMath, DefaultsAndValidation)
 {
   ControlParameters defaults;
-  EXPECT_DOUBLE_EQ(defaults.kp[0], 0); EXPECT_DOUBLE_EQ(defaults.kd[6], .2);
+  EXPECT_DOUBLE_EQ(defaults.kp[0], 0); EXPECT_DOUBLE_EQ(defaults.kd[5], .2);
   EXPECT_FALSE(defaults.reference_runtime);
   auto p = parameters();
   EXPECT_NO_THROW(validate_parameters(p));
@@ -23,7 +23,7 @@ TEST(ControlMath, DefaultsAndValidation)
                          std::numeric_limits<double>::quiet_NaN()}) {
     p = parameters(); p.kp[4] = invalid;
     EXPECT_THROW(validate_parameters(p), std::invalid_argument);
-    p = parameters(); p.kd[6] = invalid;
+    p = parameters(); p.kd[5] = invalid;
     EXPECT_THROW(validate_parameters(p), std::invalid_argument);
   }
   p = parameters(); p.effort_limits[2] = 0;
@@ -88,7 +88,7 @@ TEST(ControlMath, ReferenceClampsGravityThenAddsUnrampedSoftLimitWithoutTotalTor
   EXPECT_DOUBLE_EQ(command.effort[2], -3);
   p.ramp_seconds = 1e-6;
   EXPECT_NEAR(gravity_command(p,q,v,g,target,0).effort[0], -2, 1e-12);
-  g.fill(0); q = {3.14, 6.28, 6.30, 6.40, -6.40, 6.70, -6.70};
+  g.fill(0); q = {3.14, 6.28, 6.30, 6.40, -6.40, 6.70};
   command = gravity_command(p,q,v,g,target,0);
   EXPECT_DOUBLE_EQ(command.effort[0], 0);
   EXPECT_DOUBLE_EQ(command.effort[1], 0);
@@ -96,7 +96,6 @@ TEST(ControlMath, ReferenceClampsGravityThenAddsUnrampedSoftLimitWithoutTotalTor
   EXPECT_NEAR(command.effort[3], -.8, 1e-12);
   EXPECT_NEAR(command.effort[4], .8, 1e-12);
   EXPECT_DOUBLE_EQ(command.effort[5], -3);
-  EXPECT_DOUBLE_EQ(command.effort[6], 3);
 }
 TEST(ControlMath, ClampOnlyFeedforwardAndRejectTotalTorqueOverLimit)
 {

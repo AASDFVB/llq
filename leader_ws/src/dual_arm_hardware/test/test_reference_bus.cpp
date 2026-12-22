@@ -83,21 +83,22 @@ TEST(ReferenceBus, WireRegisterProtocolDoubleSendsAndAcceptsReferencePredicate) 
 TEST(ReferenceSystem, ConfigureNeverEnablesAndActivationDoesNotRequireHealthyFeedback) {
   Fixture f;LeaderSystem hw(f.io());hardware_interface::HardwareInfo h;h.name="leader";h.type="system";
   h.hardware_parameters["reference_runtime"]="true";h.hardware_parameters["transport"]="mock";
-  for(int i=0;i<7;++i){hardware_interface::ComponentInfo j;j.name="joint_"+std::to_string(i);
+  for(int i=0;i<6;++i){hardware_interface::ComponentInfo j;j.name="joint_"+std::to_string(i);
     for(const auto *name:kCommandInterfaceNames){hardware_interface::InterfaceInfo ci;ci.name=name;j.command_interfaces.push_back(ci);}h.joints.push_back(j);}
   using CB=hardware_interface::CallbackReturn;using RT=hardware_interface::return_type;
-  ASSERT_EQ(hw.on_init(h),CB::SUCCESS);auto si=hw.export_state_interfaces();auto ci=hw.export_command_interfaces();
-  ASSERT_EQ(si.size(),49u);ASSERT_EQ(ci.size(),35u);rclcpp_lifecycle::State state;
-  ASSERT_EQ(hw.on_configure(state),CB::SUCCESS);EXPECT_TRUE(f.tx.empty());EXPECT_DOUBLE_EQ(si[0].get_value(),3);EXPECT_EQ(si[3].get_value(),0);EXPECT_TRUE(std::isinf(si[4].get_value()));
-  ASSERT_EQ(hw.on_activate(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),14u);
+  hardware_interface::HardwareComponentInterfaceParams pp;pp.hardware_info=h;
+  ASSERT_EQ(hw.on_init(pp),CB::SUCCESS);auto si=hw.export_state_interfaces();auto ci=hw.export_command_interfaces();
+  ASSERT_EQ(si.size(),42u);ASSERT_EQ(ci.size(),30u);rclcpp_lifecycle::State state;
+  ASSERT_EQ(hw.on_configure(state),CB::SUCCESS);EXPECT_TRUE(f.tx.empty());EXPECT_DOUBLE_EQ(si[0].get_optional().value(),3);EXPECT_EQ(si[3].get_optional().value(),0);EXPECT_TRUE(std::isinf(si[4].get_optional().value()));
+  ASSERT_EQ(hw.on_activate(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),12u);
   f.rx.push_back({0x41,Bytes{0x0f,0xff,0xff,0xff,0xff,0xff,20,21}});
-  ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[0].get_value(),12);EXPECT_DOUBLE_EQ(si[3].get_value(),0);EXPECT_DOUBLE_EQ(si[5].get_value(),0);
-  ASSERT_EQ(hw.write(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_EQ(f.tx.size(),21u);
+  ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[0].get_optional().value(),12);EXPECT_DOUBLE_EQ(si[3].get_optional().value(),0);EXPECT_DOUBLE_EQ(si[5].get_optional().value(),0);
+  ASSERT_EQ(hw.write(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_EQ(f.tx.size(),18u);
   f.rx.push_back({0x41,Bytes{0x1f,0x80,0,0x80,8,0,20,21}});
-  ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[3].get_value(),1);EXPECT_DOUBLE_EQ(si[4].get_value(),0);
-  f.now+=std::chrono::seconds(1);ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[3].get_value(),0);EXPECT_DOUBLE_EQ(si[4].get_value(),1);
-  ASSERT_EQ(hw.on_deactivate(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),63u);
-  ASSERT_EQ(hw.on_cleanup(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),63u);
+  ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[3].get_optional().value(),1);EXPECT_DOUBLE_EQ(si[4].get_optional().value(),0);
+  f.now+=std::chrono::seconds(1);ASSERT_EQ(hw.read(rclcpp::Time(0),rclcpp::Duration(0,0)),RT::OK);EXPECT_DOUBLE_EQ(si[3].get_optional().value(),0);EXPECT_DOUBLE_EQ(si[4].get_optional().value(),1);
+  ASSERT_EQ(hw.on_deactivate(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),54u);
+  ASSERT_EQ(hw.on_cleanup(state),CB::SUCCESS);EXPECT_EQ(f.tx.size(),54u);
 }
 
 TEST(ReferenceBus, MissingMstFailsWithoutEnableButOptionalRegistersUseConfiguredFallback) {

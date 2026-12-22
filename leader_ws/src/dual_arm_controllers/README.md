@@ -11,7 +11,7 @@ For each configured joint the controller claims five command interfaces
 `JOINT/{position,velocity,effort,valid,feedback_age,error_code,temperature}` (49 total). Feedback age is seconds,
 position radians, velocity rad/s, effort Nm, temperature degrees C. In default strict mode,
 `valid` must equal 1 and
-`error_code` must equal 1 (`DM ERR_ENABLED`; raw 0 means disabled and is rejected for control); all seven samples and diagnostics must be finite, with
+`error_code` must equal 1 (`DM ERR_ENABLED`; raw 0 means disabled and is rejected for control); all six samples and diagnostics must be finite, with
 `0 <= feedback_age <= feedback_timeout`. A failed optional read is replaced with NaN, not cached.
 Hardware must calculate age from actual receive time even when re-exporting unchanged position.
 
@@ -26,16 +26,16 @@ old state as valid. A separate joint-state broadcaster, if desired, must use e.g
 
 ## Configuration (read on configure, not live tuning)
 
-- `joints`: seven unique names, default `j0_joint` ... `j6_joint`.
+- `joints`: six unique names, default `j0_joint` ... `j5_joint`.
 - `model_path`: required URDF filesystem path, parsed by Pinocchio with a fixed base.
-- `gravity_gains`: seven nonnegative finite positive-position branch values, default all 1.
-- `gravity_gains_negative`: optional seven nonnegative finite negative-position branch values;
+- `gravity_gains`: six nonnegative finite positive-position branch values, default all 1.
+- `gravity_gains_negative`: optional six nonnegative finite negative-position branch values;
   default empty means copy `gravity_gains` at configure time (preserves old behavior).
-- `gravity_phase`: seven finite signed rad offsets, default all zero; only gravity model
+- `gravity_phase`: six finite signed rad offsets, default all zero; only gravity model
   evaluation uses `q + gravity_phase`, not feedback publication, target latching or gain selection.
-- `kp`: seven nonnegative finite joint-space MIT position gains, default all 0.
-- `kd`: seven nonnegative finite joint-space MIT velocity gains, default all 0.2.
-- `effort_limits`: **required** seven positive finite joint-space Nm limits.
+- `kp`: six nonnegative finite joint-space MIT position gains, default all 0.
+- `kd`: six nonnegative finite joint-space MIT velocity gains, default all 0.2.
+- `effort_limits`: **required** six positive finite joint-space Nm limits.
 - `ramp_seconds`: finite, nonnegative, default 4. Zero disables ramp.
 - `feedback_timeout`: positive finite seconds, default 0.1.
 - `reference_runtime`: bool, default false. When true, activation and updates consume finite
@@ -49,7 +49,7 @@ old state as valid. A separate joint-state broadcaster, if desired, must use e.g
 - `status_topic`: default `/leader/status`.
 - `joint_states_topic`: default `/leader/joint_states`.
 
-The model must have exactly seven actuated scalar DoFs and the configured joint names; duplicate,
+The model must have exactly six actuated scalar DoFs and the configured joint names; duplicate,
 missing, extra, and multi-DoF joints are rejected. Fixed joints are allowed. q/v are mapped by name,
 not by URDF traversal order. Continuous revolute joints use Pinocchio's `(cos(q), sin(q))` coordinates;
 hardware is responsible for physical travel bounds.
@@ -89,7 +89,7 @@ leave margin rather than widening the safety-check tolerance.
 ### Opt-in reference runtime command policy
 
 `reference_runtime=true` follows the reference cached-state gravity/write flow, with explicit user
-exceptions: the seven-axis model, phase/gain/effort tuning, configured KP/KD, and **±6.28 rad**
+exceptions: the six-axis model, phase/gain/effort tuning, configured KP/KD, and **±6.28 rad**
 soft-limit threshold are retained rather than copying the reference six-axis/zero-gain/±pi values.
 Each update commands `position=q_current`, velocity zero, and the configured KP/KD **without** a
 gain ramp. Only gravity FF ramps using real `std::chrono::steady_clock` elapsed time since activation
@@ -105,7 +105,7 @@ FF = gravity_clamped + spring
 The spring is not ramped or re-clamped to joint gravity limits. There is no host-side estimated
 PD+FF total-torque rejection in this mode; final motor MIT effort saturation and calibrated
 joint-to-motor position conversion belong to hardware. This is not a physical torque guarantee.
-The fixed ±6.28 threshold reflects this user's seven-axis configuration; it is not inferred from
+The fixed ±6.28 threshold reflects this user's six-axis configuration; it is not inferred from
 arbitrary future hardware bounds. Activation may use configure-time q with age infinity/ERR0.
 Published health remains strict even when runtime intentionally uses an invalid-status cache.
 
@@ -129,7 +129,7 @@ strict mode has no spring, and reference mode has the fixed ±6.28 soft-limit sp
 
 Each activation resets a per-instance first-fault latch. On the first update fault, the controller
 copies fixed-size evidence **before** safe zeroing, attempts the existing zero-command policy, then
-emits one `[gravity_first_fault]` summary and seven `[gravity_first_fault_axis]` records. Later
+emits one `[gravity_first_fault]` summary and six `[gravity_first_fault_axis]` records. Later
 faulted updates still zero/publish/return ERROR but never repeat these diagnostic logs. ROS logging
 can block on its backend: the fault log is bounded in record count, not a hard-real-time guarantee.
 There is no healthy-cycle string formatting or new dynamic diagnostic allocation.
@@ -149,7 +149,7 @@ The snapshot precedes zeroing; it is not a measurement of motor-side torque or w
 cross-thread telemetry API. Host tests cover invalid feedback, invalid period, math exceptions,
 activation reset/first-failure retention and real Jazzy command-handle contention/failed writes.
 No hardware is opened or activated by these tests. These diagnostics do not establish the cause of
-any historical drop; preserve the first summary and all seven axis records on the next separately
+any historical drop; preserve the first summary and all six axis records on the next separately
 approved, controlled reproduction. Do not change gains, limits or calibration merely to induce it.
 
 ## Hardware-free tests

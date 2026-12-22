@@ -121,8 +121,9 @@ TEST(Pacing, TwoHundredHzThroughputMeasurement){
   EXPECT_EQ((trace.count-21)%7,0u);EXPECT_FALSE(io.failed());
 }
 TEST(Mock, NonfiniteCommandLatches){AsyncTransport io("mock","",1000000,axes(),.2);ASSERT_TRUE(io.start());ASSERT_TRUE(io.activate());ASSERT_TRUE(io.claim_commands());auto c=std::vector<JointCommand>(7);c[2].effort=NAN;EXPECT_FALSE(io.submit(c));EXPECT_TRUE(io.failed());EXPECT_FALSE(io.activate());}
-static hardware_interface::HardwareInfo info(){hardware_interface::HardwareInfo h;h.name="leader";h.type="system";for(int i=0;i<7;++i){hardware_interface::ComponentInfo j;j.name="joint_"+std::to_string(i);for(const auto *name:kCommandInterfaceNames){hardware_interface::InterfaceInfo e;e.name=name;j.command_interfaces.push_back(e);}for(const auto&n:{"position","velocity","effort","valid","feedback_age","error_code","temperature"}){hardware_interface::InterfaceInfo s;s.name=n;j.state_interfaces.push_back(s);}h.joints.push_back(j);}return h;}
-TEST(System, MockLifecycleAndInterfaces){LeaderSystem s;ASSERT_EQ(s.on_init(info()),CB::SUCCESS);auto st=s.export_state_interfaces();auto cmd=s.export_command_interfaces();EXPECT_EQ(st.size(),49u);ASSERT_EQ(cmd.size(),35u);for(size_t i=0;i<7;++i)for(size_t k=0;k<5;++k)EXPECT_EQ(cmd[i*5+k].get_name(),"joint_"+std::to_string(i)+"/"+kCommandInterfaceNames[k]);rclcpp_lifecycle::State state;ASSERT_EQ(s.on_configure(state),CB::SUCCESS);ASSERT_EQ(s.on_activate(state),CB::SUCCESS);EXPECT_DOUBLE_EQ(st[3].get_value(),1);EXPECT_DOUBLE_EQ(st[5].get_value(),1);EXPECT_EQ(s.read(rclcpp::Time(0),rclcpp::Duration(0,1000000)),hardware_interface::return_type::OK);EXPECT_DOUBLE_EQ(st[3].get_value(),1);EXPECT_EQ(s.on_deactivate(state),CB::SUCCESS);EXPECT_EQ(s.on_cleanup(state),CB::SUCCESS);}
+static hardware_interface::HardwareComponentInterfaceParams params(const hardware_interface::HardwareInfo &h){hardware_interface::HardwareComponentInterfaceParams p;p.hardware_info=h;return p;}
+static hardware_interface::HardwareInfo info(){hardware_interface::HardwareInfo h;h.name="leader";h.type="system";for(int i=0;i<6;++i){hardware_interface::ComponentInfo j;j.name="joint_"+std::to_string(i);for(const auto *name:kCommandInterfaceNames){hardware_interface::InterfaceInfo e;e.name=name;j.command_interfaces.push_back(e);}for(const auto&n:{"position","velocity","effort","valid","feedback_age","error_code","temperature"}){hardware_interface::InterfaceInfo s;s.name=n;j.state_interfaces.push_back(s);}h.joints.push_back(j);}return h;}
+TEST(System, MockLifecycleAndInterfaces){LeaderSystem s;ASSERT_EQ(s.on_init(params(info())),CB::SUCCESS);auto st=s.export_state_interfaces();auto cmd=s.export_command_interfaces();EXPECT_EQ(st.size(),42u);ASSERT_EQ(cmd.size(),30u);for(size_t i=0;i<6;++i)for(size_t k=0;k<5;++k)EXPECT_EQ(cmd[i*5+k].get_name(),"joint_"+std::to_string(i)+"/"+kCommandInterfaceNames[k]);rclcpp_lifecycle::State state;ASSERT_EQ(s.on_configure(state),CB::SUCCESS);ASSERT_EQ(s.on_activate(state),CB::SUCCESS);EXPECT_DOUBLE_EQ(st[3].get_optional().value(),1);EXPECT_DOUBLE_EQ(st[5].get_optional().value(),1);EXPECT_EQ(s.read(rclcpp::Time(0),rclcpp::Duration(0,1000000)),hardware_interface::return_type::OK);EXPECT_DOUBLE_EQ(st[3].get_optional().value(),1);EXPECT_EQ(s.on_deactivate(state),CB::SUCCESS);EXPECT_EQ(s.on_cleanup(state),CB::SUCCESS);}
 TEST(Mock, StaleCommandLatches){AsyncTransport io("mock","",1000000,axes(),.03);ASSERT_TRUE(io.start());ASSERT_TRUE(io.activate());ASSERT_TRUE(io.claim_commands());ASSERT_TRUE(io.submit(std::vector<JointCommand>(7,JointCommand{0,0,0,0,1})));std::this_thread::sleep_for(std::chrono::milliseconds(60));EXPECT_TRUE(io.failed());EXPECT_FALSE(io.activate());}
 TEST(System, PluginDiscoverable){pluginlib::ClassLoader<hardware_interface::SystemInterface> loader("hardware_interface","hardware_interface::SystemInterface");auto instance=loader.createSharedInstance("dual_arm_hardware/LeaderSystem");ASSERT_NE(instance,nullptr);}
 TEST(ReferenceRuntime, HealthIgnoresOnlyStaleAndOnlyWhenExplicitlyRequested){
@@ -138,16 +139,16 @@ TEST(ReferenceRuntime, HealthIgnoresOnlyStaleAndOnlyWhenExplicitlyRequested){
 }
 TEST(Safety, QuantizationAtHardZero){auto a=axes()[0];a.upper=0;auto now=std::chrono::steady_clock::now();for(auto pos:{32767,32768}){Bytes b{1,uint8_t(pos>>8),uint8_t(pos),0x80,8,0,20,20};Sample s{decode(b),now,true};EXPECT_TRUE(healthy(s,a,.2,now));}Sample out{Feedback{4*a.limits.p/65535,0,0,20,0,1},now,true};EXPECT_FALSE(healthy(out,a,.2,now));}
 TEST(Identity, KernelStableAndStrictUsb){EXPECT_EQ(serial_identity(166,0),"serial:166:0");EXPECT_NE(serial_identity(166,0),serial_identity(166,1));EXPECT_EQ(can_identity(2,4,5),"socketcan:4:5:2");EXPECT_TRUE(damiao_usb_identity("2e88","4603"));EXPECT_FALSE(damiao_usb_identity("2e88","0001"));EXPECT_FALSE(damiao_usb_identity("0483","4603"));}
-TEST(System, ClaimMustBeCompleteAndStopLatches){LeaderSystem s;ASSERT_EQ(s.on_init(info()),CB::SUCCESS);rclcpp_lifecycle::State state;ASSERT_EQ(s.on_configure(state),CB::SUCCESS);ASSERT_EQ(s.on_activate(state),CB::SUCCESS);std::vector<std::string> keys;for(int i=0;i<7;++i)for(const auto *name:kCommandInterfaceNames)keys.push_back("joint_"+std::to_string(i)+"/"+name);EXPECT_EQ(s.prepare_command_mode_switch({keys[0]},{}),hardware_interface::return_type::ERROR);ASSERT_EQ(s.perform_command_mode_switch(keys,{}),hardware_interface::return_type::OK);EXPECT_EQ(s.perform_command_mode_switch({},{keys[0]}),hardware_interface::return_type::OK);EXPECT_EQ(s.write(rclcpp::Time(0),rclcpp::Duration(0,1000000)),hardware_interface::return_type::ERROR);}
+TEST(System, ClaimMustBeCompleteAndStopLatches){LeaderSystem s;ASSERT_EQ(s.on_init(params(info())),CB::SUCCESS);rclcpp_lifecycle::State state;ASSERT_EQ(s.on_configure(state),CB::SUCCESS);ASSERT_EQ(s.on_activate(state),CB::SUCCESS);std::vector<std::string> keys;for(int i=0;i<6;++i)for(const auto *name:kCommandInterfaceNames)keys.push_back("joint_"+std::to_string(i)+"/"+name);EXPECT_EQ(s.prepare_command_mode_switch({keys[0]},{}),hardware_interface::return_type::ERROR);ASSERT_EQ(s.perform_command_mode_switch(keys,{}),hardware_interface::return_type::OK);EXPECT_EQ(s.perform_command_mode_switch({},{keys[0]}),hardware_interface::return_type::OK);EXPECT_EQ(s.write(rclcpp::Time(0),rclcpp::Duration(0,1000000)),hardware_interface::return_type::ERROR);}
 TEST(Mock, MissingClaimExpires){AsyncTransport io("mock","",1000000,axes(),.2);ASSERT_TRUE(io.start());ASSERT_TRUE(io.activate());EXPECT_FALSE(io.submit(std::vector<JointCommand>(7)));std::this_thread::sleep_for(std::chrono::milliseconds(2050));EXPECT_TRUE(io.failed());EXPECT_FALSE(io.claim_commands());}
 TEST(System, ReferenceRuntimeConfigurationIsStrictAndPcanOnly){
-  for(const auto value:{"yes","1","TRUE"}){auto h=info();h.hardware_parameters["reference_runtime"]=value;LeaderSystem hw;EXPECT_EQ(hw.on_init(h),CB::ERROR);}
-  auto h=info();h.hardware_parameters["reference_runtime"]="true";h.hardware_parameters["transport"]="damiao";LeaderSystem serial;EXPECT_EQ(serial.on_init(h),CB::ERROR);
-  h.hardware_parameters["transport"]="mock";LeaderSystem mock;EXPECT_EQ(mock.on_init(h),CB::SUCCESS);
-  h.hardware_parameters["transport"]="socketcan";LeaderSystem can;EXPECT_EQ(can.on_init(h),CB::SUCCESS);
+  for(const auto value:{"yes","1","TRUE"}){auto h=info();h.hardware_parameters["reference_runtime"]=value;LeaderSystem hw;EXPECT_EQ(hw.on_init(params(h)),CB::ERROR);}
+  auto h=info();h.hardware_parameters["reference_runtime"]="true";h.hardware_parameters["transport"]="damiao";LeaderSystem serial;EXPECT_EQ(serial.on_init(params(h)),CB::ERROR);
+  h.hardware_parameters["transport"]="mock";LeaderSystem mock;EXPECT_EQ(mock.on_init(params(h)),CB::SUCCESS);
+  h.hardware_parameters["transport"]="socketcan";LeaderSystem can;EXPECT_EQ(can.on_init(params(h)),CB::SUCCESS);
 }
-TEST(System, RejectBadParsing){auto h=info();h.joints[1].parameters["scale"]="0";LeaderSystem s;EXPECT_EQ(s.on_init(h),CB::ERROR);h=info();h.joints[1].parameters["motor_id"]="1garbage";LeaderSystem t;EXPECT_EQ(t.on_init(h),CB::ERROR);h=info();h.joints[1].parameters["offset"]="nan";LeaderSystem u;EXPECT_EQ(u.on_init(h),CB::ERROR);}
-TEST(System, CommissioningGateNoDeviceOpen){auto h=info();h.hardware_parameters["transport"]="damiao";h.hardware_parameters["device"]="/not/a/device";LeaderSystem s;ASSERT_EQ(s.on_init(h),CB::SUCCESS);EXPECT_EQ(s.on_configure(rclcpp_lifecycle::State()),CB::ERROR);}
+TEST(System, RejectBadParsing){auto h=info();h.joints[1].parameters["scale"]="0";LeaderSystem s;EXPECT_EQ(s.on_init(params(h)),CB::ERROR);h=info();h.joints[1].parameters["motor_id"]="1garbage";LeaderSystem t;EXPECT_EQ(t.on_init(params(h)),CB::ERROR);h=info();h.joints[1].parameters["offset"]="nan";LeaderSystem u;EXPECT_EQ(u.on_init(params(h)),CB::ERROR);}
+TEST(System, CommissioningGateNoDeviceOpen){auto h=info();h.hardware_parameters["transport"]="damiao";h.hardware_parameters["device"]="/not/a/device";LeaderSystem s;ASSERT_EQ(s.on_init(params(h)),CB::SUCCESS);EXPECT_EQ(s.on_configure(rclcpp_lifecycle::State()),CB::ERROR);}
 
 TEST(Calibration, MitGainsAndTargets){
   Calibration c{-1,2,.4};
@@ -199,25 +200,25 @@ TEST(Mock, MitPdPlusFeedforward){
 }
 TEST(System, RejectLegacyAndReorderedInterfaces){
   auto h=info();h.joints[0].command_interfaces.resize(1);h.joints[0].command_interfaces[0].name="effort";
-  LeaderSystem legacy;EXPECT_EQ(legacy.on_init(h),CB::ERROR);
+  LeaderSystem legacy;EXPECT_EQ(legacy.on_init(params(h)),CB::ERROR);
   h=info();std::swap(h.joints[0].command_interfaces[0],h.joints[0].command_interfaces[1]);
-  LeaderSystem reordered;EXPECT_EQ(reordered.on_init(h),CB::ERROR);
+  LeaderSystem reordered;EXPECT_EQ(reordered.on_init(params(h)),CB::ERROR);
 }
 TEST(System, EveryPartialClaimRejectedAndEveryStopLatches){
-  std::vector<std::string> keys;for(int i=0;i<7;++i)for(const auto *name:kCommandInterfaceNames)keys.push_back("joint_"+std::to_string(i)+"/"+name);
-  LeaderSystem s;ASSERT_EQ(s.on_init(info()),CB::SUCCESS);rclcpp_lifecycle::State state;
+  std::vector<std::string> keys;for(int i=0;i<6;++i)for(const auto *name:kCommandInterfaceNames)keys.push_back("joint_"+std::to_string(i)+"/"+name);
+  LeaderSystem s;ASSERT_EQ(s.on_init(params(info())),CB::SUCCESS);rclcpp_lifecycle::State state;
   ASSERT_EQ(s.on_configure(state),CB::SUCCESS);ASSERT_EQ(s.on_activate(state),CB::SUCCESS);
   for(size_t i=0;i<keys.size();++i){auto partial=keys;partial.erase(partial.begin()+i);EXPECT_EQ(s.prepare_command_mode_switch(partial,{}),hardware_interface::return_type::ERROR);}
   auto duplicate=keys;duplicate.push_back(keys[0]);EXPECT_EQ(s.prepare_command_mode_switch(duplicate,{}),hardware_interface::return_type::ERROR);
   for(const auto *name:kCommandInterfaceNames){
-    LeaderSystem hw;ASSERT_EQ(hw.on_init(info()),CB::SUCCESS);ASSERT_EQ(hw.on_configure(state),CB::SUCCESS);ASSERT_EQ(hw.on_activate(state),CB::SUCCESS);
+    LeaderSystem hw;ASSERT_EQ(hw.on_init(params(info())),CB::SUCCESS);ASSERT_EQ(hw.on_configure(state),CB::SUCCESS);ASSERT_EQ(hw.on_activate(state),CB::SUCCESS);
     ASSERT_EQ(hw.perform_command_mode_switch(keys,{}),hardware_interface::return_type::OK);
     EXPECT_EQ(hw.perform_command_mode_switch({}, {std::string("joint_0/")+name}),hardware_interface::return_type::OK);
     EXPECT_EQ(hw.write(rclcpp::Time(0),rclcpp::Duration(0,0)),hardware_interface::return_type::ERROR);
   }
 }
 TEST(System, WritesMitAndRejectsEstimatedTorque){
-  LeaderSystem hw;ASSERT_EQ(hw.on_init(info()),CB::SUCCESS);auto cmd=hw.export_command_interfaces();rclcpp_lifecycle::State state;
+  LeaderSystem hw;ASSERT_EQ(hw.on_init(params(info())),CB::SUCCESS);auto cmd=hw.export_command_interfaces();rclcpp_lifecycle::State state;
   ASSERT_EQ(hw.on_configure(state),CB::SUCCESS);ASSERT_EQ(hw.on_activate(state),CB::SUCCESS);
   std::vector<std::string> keys;for(const auto &c:cmd)keys.push_back(c.get_name());ASSERT_EQ(hw.perform_command_mode_switch(keys,{}),hardware_interface::return_type::OK);
   ASSERT_TRUE(cmd[0].set_value(.1));ASSERT_TRUE(cmd[2].set_value(10.0));ASSERT_TRUE(cmd[3].set_value(.5));ASSERT_TRUE(cmd[4].set_value(1.0));

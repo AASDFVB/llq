@@ -17,13 +17,13 @@ controller_interface::CallbackReturn GravityController::on_init()
 {
   try {
     auto_declare<std::vector<std::string>>("joints", {
-      "j0_joint", "j1_joint", "j2_joint", "j3_joint", "j4_joint", "j5_joint", "j6_joint"});
+      "j0_joint", "j1_joint", "j2_joint", "j3_joint", "j4_joint", "j5_joint"});
     auto_declare<std::string>("model_path", "");
-    auto_declare<std::vector<double>>("gravity_gains", std::vector<double>(7, 1.0));
+    auto_declare<std::vector<double>>("gravity_gains", std::vector<double>(6, 1.0));
     auto_declare<std::vector<double>>("gravity_gains_negative", {});
-    auto_declare<std::vector<double>>("gravity_phase", std::vector<double>(7, 0.0));
-    auto_declare<std::vector<double>>("kp", std::vector<double>(7, 0.0));
-    auto_declare<std::vector<double>>("kd", std::vector<double>(7, 0.2));
+    auto_declare<std::vector<double>>("gravity_phase", std::vector<double>(6, 0.0));
+    auto_declare<std::vector<double>>("kp", std::vector<double>(6, 0.0));
+    auto_declare<std::vector<double>>("kd", std::vector<double>(6, 0.2));
     auto_declare<std::vector<double>>("effort_limits", {});
     auto_declare<double>("ramp_seconds", 4.0);
     auto_declare<double>("feedback_timeout", 0.1);
@@ -63,11 +63,11 @@ controller_interface::CallbackReturn GravityController::on_configure(const rclcp
     joints_ = get_node()->get_parameter("joints").as_string_array();
     if (joints_.size() != kJoints || std::set<std::string>(joints_.begin(), joints_.end()).size() != kJoints ||
         std::any_of(joints_.begin(), joints_.end(), [](const auto & n) { return n.empty(); })) {
-      throw std::invalid_argument("joints must contain exactly seven unique nonempty names");
+      throw std::invalid_argument("joints must contain exactly six unique nonempty names");
     }
     const auto load = [this](const char * name, AxisValues & values) {
       const auto input = get_node()->get_parameter(name).as_double_array();
-      if (input.size() != kJoints) { throw std::invalid_argument(std::string(name) + " requires 7 values"); }
+      if (input.size() != kJoints) { throw std::invalid_argument(std::string(name) + " requires 6 values"); }
       std::copy(input.begin(), input.end(), values.begin());
     };
     load("gravity_gains", parameters_.gravity_gains);
@@ -323,7 +323,7 @@ void GravityController::log_first_fault()
   const auto & f = first_fault_;
   const auto axis = f.axis;
   const auto interface = f.interface;
-  // Fault path only: fixed count (one summary + seven axes), never per healthy cycle.
+  // Fault path only: fixed count (one summary + six axes), never per healthy cycle.
   // ROS logging is not hard realtime; no claim is made that the logging backend is lock-free.
   RCLCPP_ERROR(get_node()->get_logger(),
     "[gravity_first_fault] reason=%s phase=%s axis=%zu joint=%s interface=%s "

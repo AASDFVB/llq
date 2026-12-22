@@ -8,21 +8,19 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'src/dual_arm_teleop'))
-from dual_arm_teleop.link import SerialFollowerLink
+sys.path.insert(0, str(ROOT/'tools'))
+from llq_wire.link import SerialFollowerLink
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', required=True)
-    parser.add_argument('--transport', choices=['usb_cdc', 'wireless_uart'], default='usb_cdc')
     parser.add_argument('--seconds', type=float, default=5.)
     args = parser.parse_args()
     if not 1 <= args.seconds <= 30:
         parser.error('--seconds must be 1..30')
     samples, raw = [], bytearray()
-    link = SerialFollowerLink(clock=time.monotonic, port=args.port,
-                              follower_transport=args.transport, status_hz=5., handshake_timeout=3.)
+    link = SerialFollowerLink(clock=time.monotonic, port=args.port, status_hz=5.)
     original_read = link.transport.read
     def read(n):
         data = original_read(n)
@@ -42,7 +40,7 @@ def main():
         error = str(exc)
     finally:
         link.close()  # close only: intentionally no ESTOP or other control command
-    report = dict(mode='GET_STATUS_ONLY', port=args.port, transport=args.transport,
+    report = dict(mode='GET_STATUS_ONLY', port=args.port, transport='serial_readonly',
                   error=error, sample_count=len(samples), raw_rx_bytes=len(raw), samples=samples)
     if samples:
         report['median_q'] = [statistics.median(s['position'][i] for s in samples) for i in range(7)]

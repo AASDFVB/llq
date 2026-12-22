@@ -41,26 +41,26 @@ def main():
     # Avoid writing __pycache__ to the reference project.
     exec(compile(source, str(args.reference), 'exec'), reference.__dict__)
     arm = reference.ArmModel(str(args.model))
-    if arm.n != 7:
-        raise RuntimeError(f'Expected seven-axis reference chain, got {arm.n}')
+    if arm.n != 6:
+        raise RuntimeError(f'Expected six-axis reference chain, got {arm.n}')
     rng = random.Random(20261215)
-    poses = [[0.0] * 7]
-    for axis in range(7):
+    poses = [[0.0] * 6]
+    for axis in range(6):
         for angle in (-1.0, -0.3, 0.3, 1.0):
-            pose = [0.0] * 7
+            pose = [0.0] * 6
             pose[axis] = angle
             poses.append(pose)
-    poses += [[rng.uniform(-2.0, 2.0) for _ in range(7)] for _ in range(100)]
+    poses += [[rng.uniform(-2.0, 2.0) for _ in range(6)] for _ in range(100)]
     text = ''.join(' '.join(map(str, q)) + '\n' for q in poses)
     process = subprocess.run([str(args.probe.resolve()), str(args.model.resolve())],
                              input=text, text=True, capture_output=True, check=True)
     actual = [[float(x) for x in line.split()] for line in process.stdout.splitlines()]
     expected = [arm.gravity_torque(q) for q in poses]
-    if len(actual) != len(poses) or any(len(g) != 7 for g in actual):
+    if len(actual) != len(poses) or any(len(g) != 6 for g in actual):
         raise RuntimeError('Malformed C++ probe output')
     errors = [[abs(a-b) for a, b in zip(g, r)] for g, r in zip(actual, expected)]
     maximum = max(max(row) for row in errors)
-    rms = math.sqrt(sum(e*e for row in errors for e in row) / (len(poses) * 7))
+    rms = math.sqrt(sum(e*e for row in errors for e in row) / (len(poses) * 6))
     result = {
         'model': str(args.model.resolve()),
         'model_sha256': hashlib.sha256(args.model.read_bytes()).hexdigest(),
@@ -70,7 +70,7 @@ def main():
         'comparison': 'C++ GravityModel Pinocchio generalized gravity vs legacy ArmModel.gravity_torque; URDF coordinates, no motor signs/offsets/gain',
         'poses': len(poses), 'random_seed': 20261215, 'tolerance_nm': 1e-10,
         'max_absolute_error_nm': maximum, 'rms_error_nm': rms,
-        'max_axis_errors_nm': [max(row[i] for row in errors) for i in range(7)],
+        'max_axis_errors_nm': [max(row[i] for row in errors) for i in range(6)],
         'passed': maximum <= 1e-10,
         'zero_pose_pinocchio_nm': actual[0], 'zero_pose_reference_nm': expected[0],
     }

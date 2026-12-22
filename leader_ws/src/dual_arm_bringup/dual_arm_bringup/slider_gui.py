@@ -1,4 +1,4 @@
-"""Read-only seven-axis slider panel that follows real leader feedback.
+"""Read-only six-axis slider panel that follows real leader feedback.
 
 Sliders are driven by /leader/joint_states and published only to
 /leader/virtual_joint_states. This node never commands motors, never enables
@@ -7,7 +7,7 @@ hardware, and never publishes to the feedback topic.
 import math
 import sys
 
-N = 7
+N = 6
 
 
 class Panel:
@@ -39,11 +39,11 @@ def main():
     names = node.declare_parameter('joint_names', [f'j{i}_joint' for i in range(N)]).value
     span = float(node.declare_parameter('slider_span', 6.38).value)
     if len(names) != N or len(set(names)) != N:
-        raise ValueError('joint_names must contain seven unique names')
+        raise ValueError('joint_names must contain six unique names')
 
     app = QtWidgets.QApplication(sys.argv)
     window = QtWidgets.QWidget()
-    window.setWindowTitle('LLQ 主臂七轴（只读，随真机反馈）')
+    window.setWindowTitle('LLQ 主臂六轴（只读，随真机反馈）')
     grid = QtWidgets.QGridLayout(window)
     fmt = QtCore.Qt
     sliders, labels = [], []

@@ -12,7 +12,7 @@ case "$MODE" in
   build)
     colcon --log-base "$ROOT/log" build --base-paths "$ROOT/src" --build-base "$ROOT/build" --install-base "$ROOT/install" --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo "$@"
     ;;
-  test|mock|display|smoke|hardware|leader)
+  test|mock|display|smoke|leader)
     if [ ! -f "$ROOT/install/setup.bash" ]; then printf '请先运行 tools/llq build\n' >&2; exit 2; fi
     set +u; source "$ROOT/install/setup.bash"; set -u
     case "$MODE" in
@@ -23,10 +23,7 @@ case "$MODE" in
       leader)
         printf '仅主臂：无需从臂串口；硬件和控制器均不自动使能，停用时发送失能。\n' >&2
         exec ros2 launch dual_arm_bringup leader.launch.py "$@" ;;
-      hardware)
-        printf '真机不会自动使能；必须提供主臂profile和明确从臂设备，无线请选mirror.wireless.yaml。\n' >&2
-        exec ros2 launch dual_arm_bringup teleop.launch.py "$@" ;;
     esac
     ;;
-  *) printf 'LLQ: tools/llq {build|test|mock|display|smoke|leader|hardware}\n默认不访问硬件。mock可加 rviz:=true。\n' ;;
+  *) printf 'LLQ: tools/llq {build|test|mock|display|smoke|leader}\n默认不访问硬件。mock可加 rviz:=true。从臂跟随使用 follower_fw/tools/gravity_follow.py。\n' ;;
 esac

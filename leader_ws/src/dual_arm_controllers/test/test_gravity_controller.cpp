@@ -18,8 +18,8 @@ protected:
     if (!rclcpp::ok()) { rclcpp::init(0, nullptr); }
     model_path = std::filesystem::temp_directory_path() / "dual_arm_controller_test.urdf";
     std::ofstream model(model_path);
-    model << "<robot name='seven'><link name='base'/>";
-    for (int i = 0; i < 7; ++i) {
+    model << "<robot name='six'><link name='base'/>";
+    for (int i = 0; i < 6; ++i) {
       model << "<link name='l" << i << "'/><joint name='j" << i
             << "_joint' type='continuous'><parent link='base'/><child link='l" << i
             << "'/><axis xyz='0 1 0'/></joint>";
@@ -28,14 +28,14 @@ protected:
     ASSERT_EQ(controller.init("gravity_test", "", 200, "", rclcpp::NodeOptions()),
               controller_interface::return_type::OK);
     controller.get_node()->set_parameter(rclcpp::Parameter("model_path", model_path.string()));
-    controller.get_node()->set_parameter(rclcpp::Parameter("effort_limits", std::vector<double>(7, 10)));
-    controller.get_node()->set_parameter(rclcpp::Parameter("kp", std::vector<double>(7, 2)));
+    controller.get_node()->set_parameter(rclcpp::Parameter("effort_limits", std::vector<double>(6, 10)));
+    controller.get_node()->set_parameter(rclcpp::Parameter("kp", std::vector<double>(6, 2)));
     controller.get_node()->set_parameter(rclcpp::Parameter("ramp_seconds", 0.0));
     ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
     const auto commands = controller.command_interface_configuration().names;
     const auto states = controller.state_interface_configuration().names;
-    ASSERT_EQ(commands.size(), 35u); ASSERT_EQ(states.size(), 49u);
-    command_handles.reserve(35); state_handles.reserve(49);
+    ASSERT_EQ(commands.size(), 30u); ASSERT_EQ(states.size(), 42u);
+    command_handles.reserve(30); state_handles.reserve(42);
     for (std::size_t i = 0; i < commands.size(); ++i) {
       const auto split = commands[i].find('/');
       command_handles.emplace_back(commands[i].substr(0, split), commands[i].substr(split+1), &command[i]);
@@ -44,7 +44,7 @@ protected:
       const auto split = states[i].find('/');
       state_handles.emplace_back(states[i].substr(0, split), states[i].substr(split+1), &state[i]);
     }
-    for (std::size_t i = 0; i < 7; ++i) {
+    for (std::size_t i = 0; i < kJoints; ++i) {
       state[i*7] = 1.0 + .1*i; state[i*7+3] = 1; state[i*7+4] = .01;
       state[i*7+5] = 1; state[i*7+6] = 30;
     }
@@ -65,29 +65,29 @@ protected:
     std::filesystem::remove(model_path);
   }
   std::filesystem::path model_path;
-  std::array<double, 35> command{};
-  std::array<double, 49> state{};
+  std::array<double, 30> command{};
+  std::array<double, 42> state{};
   std::vector<hardware_interface::CommandInterface> command_handles;
   std::vector<hardware_interface::StateInterface> state_handles;
   GravityController controller;
 };
-TEST_F(ControllerTest, Claims35Commands49StatesAndLatchesOncePerActivation)
+TEST_F(ControllerTest, Claims30Commands42StatesAndLatchesOncePerActivation)
 {
   ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
-  for (std::size_t i = 0; i < 7; ++i) {
+  for (std::size_t i = 0; i < kJoints; ++i) {
     EXPECT_DOUBLE_EQ(command[i*5], 1.0 + .1*i);
     EXPECT_DOUBLE_EQ(command[i*5+2], 0);
     state[i*7] += .1;
   }
   ASSERT_EQ(controller.update(rclcpp::Time(0), rclcpp::Duration::from_seconds(.005)),
             controller_interface::return_type::OK);
-  for (std::size_t i = 0; i < 7; ++i) {
+  for (std::size_t i = 0; i < kJoints; ++i) {
     EXPECT_DOUBLE_EQ(command[i*5], 1.0 + .1*i);
     EXPECT_DOUBLE_EQ(command[i*5+1], 0); EXPECT_DOUBLE_EQ(command[i*5+2], 2);
     EXPECT_DOUBLE_EQ(command[i*5+3], .2); EXPECT_DOUBLE_EQ(command[i*5+4], 0);
   }
   ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
-  for (std::size_t i = 0; i < 7; ++i) {
+  for (std::size_t i = 0; i < kJoints; ++i) {
     EXPECT_DOUBLE_EQ(command[i*5], 1.0 + .1*i);
     for (std::size_t j = 1; j < 5; ++j) { EXPECT_DOUBLE_EQ(command[i*5+j], 0); }
   }
@@ -238,7 +238,7 @@ TEST_F(ControllerTest, TotalTorqueFaultZeroesGainsAndFfButPreservesTarget)
   state[0] = 7; // kp*(1-7) = -12 > 10 Nm limit; FF is zero.
   EXPECT_EQ(controller.update(rclcpp::Time(0), rclcpp::Duration::from_seconds(.005)),
             controller_interface::return_type::ERROR);
-  for (std::size_t i = 0; i < 7; ++i) {
+  for (std::size_t i = 0; i < kJoints; ++i) {
     EXPECT_DOUBLE_EQ(command[i*5], 1.0 + .1*i);
     for (std::size_t j = 1; j < 5; ++j) { EXPECT_DOUBLE_EQ(command[i*5+j], 0); }
   }
@@ -250,8 +250,8 @@ TEST_F(ControllerTest, MockHomeMovesTowardZeroCancelsAndRejectsAfterFeedbackLoss
 {
   auto node = controller.get_node();
   node->set_parameter(rclcpp::Parameter("home_enabled", true));
-  node->set_parameter(rclcpp::Parameter("home_lower", std::vector<double>(7, -3.)));
-  node->set_parameter(rclcpp::Parameter("home_upper", std::vector<double>(7, 3.)));
+  node->set_parameter(rclcpp::Parameter("home_lower", std::vector<double>(6, -3.)));
+  node->set_parameter(rclcpp::Parameter("home_upper", std::vector<double>(6, 3.)));
   ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::SUCCESS);
   auto client_node = std::make_shared<rclcpp::Node>("mock_home_test_client");
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -283,7 +283,7 @@ TEST_F(ControllerTest, MockHomeMovesTowardZeroCancelsAndRejectsAfterFeedbackLoss
   ASSERT_TRUE(call(home));
   for (int i = 0; i < 6000; ++i) {
     ASSERT_EQ(tick(), controller_interface::return_type::OK);
-    for (std::size_t j = 0; j < 7; ++j) { state[j*7] = command[j*5]; }
+    for (std::size_t j = 0; j < kJoints; ++j) { state[j*7] = command[j*5]; }
   }
   EXPECT_NEAR(command[0], 0., .025);
   EXPECT_DOUBLE_EQ(command[2], 2.);

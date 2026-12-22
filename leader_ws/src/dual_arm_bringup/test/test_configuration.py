@@ -13,12 +13,12 @@ MODEL = ROOT.parent/'dual_arm_description/urdf/leader.urdf'
 def test_reference_runtime_composes_same_policy_and_preserves_gains():
     cfg = copy.deepcopy(CFG)
     cfg['reference_runtime'] = True
-    cfg['controller']['kp'] = [0.3]*7
+    cfg['controller']['kp'] = [0.3]*6
     xml, manager, params = compose(MODEL.read_text(), cfg, MODEL)
     root = ET.fromstring(xml)
     assert root.find('ros2_control/hardware/param[@name="reference_runtime"]').text == 'true'
     assert params['reference_runtime'] is True
-    assert params['kp'] == [0.3]*7
+    assert params['kp'] == [0.3]*6
     assert params['kd'] == cfg['controller']['kd']
     assert manager['update_rate'] == 200
 
@@ -41,11 +41,11 @@ def test_reference_runtime_refuses_serial_transport():
 def test_mock_composition():
     xml, manager, params = compose(MODEL.read_text(), CFG, MODEL)
     root = ET.fromstring(xml)
-    assert len(root.findall('ros2_control/joint')) == 7
+    assert len(root.findall('ros2_control/joint')) == 6
     assert manager['update_rate'] == 200
     assert params['joints'] == NAMES
     assert 'lower_limits' not in params and 'upper_limits' not in params
-    assert params['kp'] == [0.0]*7
+    assert params['kp'] == [0.0]*6
     assert params['kd'] == CFG['controller']['kd']
     for joint in root.findall('ros2_control/joint'):
         assert [c.attrib['name'] for c in joint.findall('command_interface')] == ['position','velocity','kp','kd','effort']
@@ -67,18 +67,16 @@ def test_real_home_requires_explicit_standalone_verified_strict_profile():
     cfg = yaml.safe_load((ROOT/'config/hardware.uncommissioned.yaml').read_text())
     cfg.update(transport='socketcan', device='can0', reference_runtime=False)
     args = MODEL.read_text(), cfg, MODEL
-    assert not compose(*args, real=True, with_follower=False)[2]['home_enabled']
+    assert not compose(*args, real=True)[2]['home_enabled']
     with pytest.raises(ValueError, match='verified commissioning'):
-        compose(*args, real=True, with_follower=False, enable_home=True)
+        compose(*args, real=True, enable_home=True)
     cfg['commissioning'] = dict.fromkeys((
         'motor_ranges_verified', 'calibration_verified', 'mechanical_limits_verified',
         'motor_timeout_verified', 'support_and_power_cut_ready'), True)
-    assert compose(*args, real=True, with_follower=False, enable_home=True)[2]['home_enabled']
-    with pytest.raises(ValueError, match='standalone leader'):
-        compose(*args, real=True, with_follower=True, enable_home=True)
+    assert compose(*args, real=True, enable_home=True)[2]['home_enabled']
     cfg['reference_runtime'] = True
     with pytest.raises(ValueError, match='strict runtime'):
-        compose(*args, real=True, with_follower=False, enable_home=True)
+        compose(*args, real=True, enable_home=True)
 
 
 @pytest.mark.parametrize('key,value', [('scale', 0), ('direction', 0), ('offset', float('nan')), ('effort_limit', 100)])
@@ -96,7 +94,7 @@ def test_mock_cannot_open_device():
         validate(cfg)
 
 
-def test_model_resources_and_seven_dof():
+def test_model_resources_and_six_dof():
     root = ET.parse(MODEL).getroot()
     assert [j.attrib['name'] for j in root.findall('joint')] == NAMES
     for mesh in root.findall('.//mesh'):
@@ -137,6 +135,3 @@ def test_motor_timeout_confirmation_is_not_a_launch_gate():
         validate(cfg, real=True)
 
 
-def test_hold_axes_preserved():
-    mirror = yaml.safe_load((ROOT/'config/mirror.yaml').read_text())
-    assert mirror['mirror_node']['ros__parameters']['hold_joints'] == [4, 6]

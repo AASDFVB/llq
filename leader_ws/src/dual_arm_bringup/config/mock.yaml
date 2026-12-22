@@ -77,21 +77,8 @@ joints:
   effort_limit: 5.0
   lower: -6.28
   upper: 6.28
-- name: j6_joint
-  motor_id: 7
-  feedback_id: 23
-  p_max: 12.5664
-  v_max: 30.0
-  t_max: 10.0
-  direction: 1.0
-  scale: 1.0
-  offset: 0.0
-  effort_limit: 5.0
-  lower: -6.28
-  upper: 6.28
 controller:
   gravity_gains:
-  - 0.0
   - 0.0
   - 0.0
   - 0.0
@@ -106,12 +93,10 @@ controller:
   - 0.0
   - 0.0
   - 0.0
-  - 0.0
   kd:
   - 0.5
   - 1.5
   - 1.8
   - 1.3
   - 0.6
-  - 0.4
   - 0.4

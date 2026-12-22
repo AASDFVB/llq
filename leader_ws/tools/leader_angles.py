@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seven-axis leader angle viewer. Requires disabled motors; no FC/FD/FE/FB.
+"""Six-axis leader angle viewer. Requires disabled motors; no FC/FD/FE/FB.
 Actively polls using nominal zero MIT (quantized), not passive CAN capture.
 Never writes calibration/configuration. Stop ROS leader before use.
 """
@@ -51,8 +51,8 @@ def main():
     if not math.isfinite(args.seconds) or not 1 <= args.seconds <= 3600:
         ap.error('--seconds must be 1..3600')
     joints = yaml.safe_load(args.config.read_text())['joints']
-    if len(joints) != 7:
-        ap.error('Require seven configured joints')
+    if len(joints) != 6:
+        ap.error('Require six configured joints')
     ports = [p for p in list_ports.comports() if (p.vid, p.pid) == (0x2e88, 0x4603)]
     if len(ports) != 1:
         ap.error('Require exactly one Damiao adapter VID:PID 2e88:4603')
@@ -74,7 +74,7 @@ def main():
             time.sleep(.2)
             s.reset_input_buffer()
             print(f'Port {port}; profile {args.config}; no enable/disable/internal-zero commands', flush=True)
-            samples = [None]*7
+            samples = [None]*len(joints)
             buf = bytearray()
             start = time.monotonic()
             due = start
@@ -86,7 +86,7 @@ def main():
                     frame = probe(joints[index]['motor_id'])
                     if s.write(frame) != len(frame):
                         raise RuntimeError('Probe partial write; abort')
-                    index = (index+1) % 7
+                    index = (index+1) % len(joints)
                     due = now + .05  # paced, one motor every 50ms
                 buf.extend(s.read(2048))
                 while len(buf) >= 16:

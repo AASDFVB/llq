@@ -53,7 +53,7 @@ class StreamParser:
 
 
 def parse_status(payload, received_at):
-    from .core import FollowerSample
+    from .sample import FollowerSample
     if len(payload) != 66:
         raise ValueError('STATUS must contain exactly 66 bytes')
     joints = [struct.unpack_from('<ihhb', payload, 3 + i * 9) for i in range(7)]

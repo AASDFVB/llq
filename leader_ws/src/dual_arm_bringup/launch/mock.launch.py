@@ -1,4 +1,4 @@
-"""No devices: deterministic mock transport and simulated follower; no automatic follow."""
+"""No devices: deterministic mock transport; no follower path, no automatic follow."""
 from dual_arm_bringup.launching import control_launch
 
 

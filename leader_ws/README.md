@@ -1,7 +1,7 @@
 # 主臂 ROS 2 工作空间
 
-本目录负责主臂模型、硬件适配、重力补偿、回零与现有主从镜像入口。
-`dual_arm_teleop` 暂留此处，因为现有联调由它消费主臂反馈；新的从臂模型验证在兄弟目录 `follower_ws`，不是重复的电机控制入口。
+本目录负责主臂模型、硬件适配、重力补偿与回零。
+主臂已按用户实物配置改为**六轴（J0–J5）**：URDF、控制器、硬件插件和主臂 profile 均不再包含 J6。旧 `dual_arm_teleop` 镜像包（`mirror_node`、七轴滑块）、`teleop.launch.py`、`tools/llq hardware` 和 `mirror*.yaml` 已删除；只读六轴滑块迁到 `dual_arm_bringup`（`slider_gui`），从臂跟随使用 `follower_fw/tools/gravity_follow.py`，串口协议/链路工具迁到 `tools/llq_wire`。
 
 ```bash
 cd /home/ubuntu-24-04/Desktop/llq/leader_ws

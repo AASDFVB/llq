@@ -12,8 +12,8 @@ from launch_ros.actions import Node
 def generate_launch_description():
     share = Path(get_package_share_directory('dual_arm_bringup'))
     return LaunchDescription([
-        Node(package='dual_arm_teleop', executable='slider_gui', name='leader_slider_gui',
-             parameters=[{'joint_names': [f'j{i}_joint' for i in range(7)],
+        Node(package='dual_arm_bringup', executable='slider_gui', name='leader_slider_gui',
+             parameters=[{'joint_names': [f'j{i}_joint' for i in range(6)],
                           'slider_span': 6.38}]),
         Node(package='rviz2', executable='rviz2',
              arguments=['-d', str(share / 'rviz/leader.rviz')]),
