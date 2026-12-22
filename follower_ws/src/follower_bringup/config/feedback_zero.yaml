@@ -11,37 +11,37 @@ axes:
   feedback_id: 17
   direction: 1.0
   ratio: 2.0
-  offset: 0.0066009461879730225
+  offset: -0.5673613548275963
 - name: J1
   motor_id: 2
   feedback_id: 18
   direction: 1.0
   ratio: 1.0
-  offset: -0.0015339851379394531
+  offset: -0.002850352786939454
 - name: J2
   motor_id: 3
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -0.9526395499706268
+  offset: -1.105651974678084
 - name: J3
   motor_id: 4
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: -0.8745596408843994
+  offset: 2.717256665230164
 - name: J4
   motor_id: 5
   feedback_id: 21
   direction: -1.0
   ratio: 1.0
-  offset: 0.0245436429977417
+  offset: 0.03226678073380225
 - name: J5
   motor_id: 6
   feedback_id: 22
   direction: -1.0
   ratio: 1.0
-  offset: 0.17673170566558838
+  offset: 0.2824409008025884
 - name: J6
   motor_id: 7
   feedback_id: 23
@@ -49,7 +49,7 @@ axes:
   ratio: 1.0
   offset: -1.8453788757324219
 gripper:
-  closed_xout: 1.2333204746246338
-  open_xout: -1.794757604598999
+  closed_xout: 1.1413547984729056
+  open_xout: -1.7955031908238246
   finger_travel: 0.058
   mapping: linear_display_only

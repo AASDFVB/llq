@@ -11,11 +11,11 @@ def test_confirmed_bounds_preserve_calibration_and_limit_server():
     root=Path(__file__).parents[1]/'config'
     c=yaml.safe_load((root/'follower.viser.yaml').read_text())
     axes=load_planning_axes(c['joints'],root/'planning_limits.yaml')
-    assert [(a['lower'],a['upper']) for a in axes]==[(-6.28,6.28),(-3.14,0.),(0.,5.9),(-2.1,1.34),(0.,3.14),(-6.28,6.28)]
+    assert [(a['lower'],a['upper']) for a in axes]==[(-6.28,6.28),(-3.227266,0.087266),(-0.087266,5.987266),(-2.187266,1.427266),(-0.087266,3.227266),(-6.28,6.28)]
     for old,new in zip(c['joints'],axes):
         for key in ('direction','ratio','offset'):assert old[key]==new[key]
     executor=PathMotion(axes)
-    q=[0.]*6;bad=q.copy();bad[1]=.01
+    q=[0.]*6;bad=q.copy();bad[1]=.1
     with pytest.raises(ValueError,match='bounds'):
         executor.start([q,bad],[0.,1.],q,q,0.,'outside')
 

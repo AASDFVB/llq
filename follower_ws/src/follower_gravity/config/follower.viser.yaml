@@ -14,7 +14,7 @@ joints:
   feedback_id: 17
   direction: 1.0
   ratio: 2.0
-  offset: 0.0066009461879730225
+  offset: -0.5673613548275963
   modeled: true
   effort_limit: 20.0
   p_max: 12.5664
@@ -27,7 +27,7 @@ joints:
   feedback_id: 18
   direction: 1.0
   ratio: 1.0
-  offset: -0.0015339851379394531
+  offset: -0.002850352786939454
   modeled: true
   effort_limit: 54.0
   p_max: 12.5664
@@ -40,7 +40,7 @@ joints:
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -0.9526395499706268
+  offset: -1.105651974678084
   modeled: true
   effort_limit: 56.0
   p_max: 12.5664
@@ -53,7 +53,7 @@ joints:
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: -0.8745596408843994
+  offset: 2.717256665230164
   modeled: true
   effort_limit: 28.0
   p_max: 12.5664
@@ -66,7 +66,7 @@ joints:
   feedback_id: 21
   direction: -1.0
   ratio: 1.0
-  offset: 0.0245436429977417
+  offset: 0.03226678073380225
   modeled: true
   effort_limit: 28.0
   p_max: 12.5664
@@ -79,7 +79,7 @@ joints:
   feedback_id: 22
   direction: -1.0
   ratio: 1.0
-  offset: 0.17673170566558838
+  offset: 0.2824409008025884
   modeled: true
   effort_limit: 10.0
   p_max: 12.5664
@@ -186,6 +186,9 @@ jog:
   gripper_kp: 40.0
   gripper_kd: 1.5
   gripper_effort_limit: 8.0
+# 零点 offset 与 follower.gravity.yaml 保持一致（2026-12-22 J0–J5 重标定）。
+# 夹爪 closed_xout/open_xout 仍是历史独立值；reuse_cli_parameters=true 时
+# 运行期会被 follower.gravity.yaml 的 gripper_hold 覆盖，CLI 为唯一权威。
 operation_mode: viser
 # Load CLI calibration, gravity/payload and home PD gains at startup.
 reuse_cli_parameters: true

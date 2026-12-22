@@ -16,7 +16,7 @@ joints:
   feedback_id: 17
   direction: 1.0
   ratio: 2.0
-  offset: 0.0066009461879730225
+  offset: -0.5673613548275963
   modeled: true
   effort_limit: 20.0
   p_max: 12.5664
@@ -29,7 +29,7 @@ joints:
   feedback_id: 18
   direction: 1.0
   ratio: 1.0
-  offset: -0.0015339851379394531
+  offset: -0.002850352786939454
   modeled: true
   effort_limit: 54.0
   p_max: 12.5664
@@ -42,7 +42,7 @@ joints:
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -0.9526395499706268
+  offset: -1.105651974678084
   modeled: true
   effort_limit: 56.0
   p_max: 12.5664
@@ -55,7 +55,7 @@ joints:
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: -0.8745596408843994
+  offset: 2.717256665230164
   modeled: true
   effort_limit: 28.0
   p_max: 12.5664
@@ -68,7 +68,7 @@ joints:
   feedback_id: 21
   direction: -1.0
   ratio: 1.0
-  offset: 0.0245436429977417
+  offset: 0.03226678073380225
   modeled: true
   effort_limit: 28.0
   p_max: 12.5664
@@ -81,7 +81,7 @@ joints:
   feedback_id: 22
   direction: -1.0
   ratio: 1.0
-  offset: 0.17673170566558838
+  offset: 0.2824409008025884
   modeled: true
   effort_limit: 10.0
   p_max: 12.5664
@@ -126,7 +126,7 @@ control_mode: gravity
 home:
   # Arm returns to zero; enabled gripper separately closes to endpoint A.
   # Operator-requested joint-side temporary PD; not validated on hardware.
-  kp: [80.0, 150.0, 130.0, 150.0, 150.0, 30.0]
+  kp: [80.0, 150.0, 130.0, 150.0, 120.0, 30.0]
   kd: [1.5, 3.5, 2.5, 1.5, 1.5, 1.5]
   # Same minimum-jerk duration as leader: max(1, 2*max_abs_q/0.75).
   max_velocity: 0.703125
@@ -146,8 +146,8 @@ gripper_hold:
   p_max: 12.5664
   v_max: 30.0
   t_max: 10.0
-  closed_xout: 1.2333204746246338
-  open_xout: -1.794757604598999
+  closed_xout: 1.1413547984729056
+  open_xout: -1.7955031908238246
   finger_travel: 0.058
 gripper_home:
   # Separate motor-side gains and conservative first-test bound; closes to A.
