@@ -1,6 +1,8 @@
-# 七轴从臂C板原生USB直连（已验证备份版）
+# 七轴从臂C板原生USB直连（已验证备份版）——已废弃
 
-> 后续按用户要求源码改为[4Pin USART6](<从臂4Pin串口.md>)。USB正常通信与零位验证成功版本已[完整备份](<../backups/llq_usb_zero_verified_20261216_033042.tar.gz>)；下文“当前”指该USB版本设计，不代表新UART固件仍提供USB控制。
+> **2026-12-22：对应的 `mirror.usb.yaml` 与 `dual_arm_teleop` 镜像节点已删除，本文命令不再可用。**
+
+> 后续按用户要求源码改为[4Pin USART6](<从臂4Pin串口.md>)。USB正常通信与零位验证成功版本已[完整备份](<../../backups/llq_usb_zero_verified_20261216_033042.tar.gz>)；下文“当前”指该USB版本设计，不代表新UART固件仍提供USB控制。
 
 ## 当前目标与范围
 
@@ -8,8 +10,8 @@
 
 ## 固件与上位机
 
-- [固件说明](../follower_fw/README.md)，七轴电机表、CAN1 IDs1～4 / CAN2 IDs5～7、500Hz POSVEL与软件零位不因USB更改。
-- [原生USB配置](../src/dual_arm_bringup/config/mirror.usb.yaml)：usb_cdc、显式端口、50Hz目标/20Hz状态、七轴全部映射、0.2s反馈新鲜度、0.25rad/s和0.005rad单步上限。
+- [固件说明](../../follower_fw/README.md)，七轴电机表、CAN1 IDs1～4 / CAN2 IDs5～7、500Hz POSVEL与软件零位不因USB更改。
+- 原生USB配置 `mirror.usb.yaml` 已删除（原为：usb_cdc、显式端口、50Hz目标/20Hz状态、七轴全部映射、0.2s反馈新鲜度、0.25rad/s和0.005rad单步上限）。
 - USB设备期望VID:PID cafe:4001。波特率115200只是CDC line coding，不是USB空口速率。不猜ttyACM编号，不使用主臂设备。
 - 新配置仍含未校准映射：direction/ratio/offset与±3rad从臂界限是固件占位，不能据此认为机械安全或零位已完成。
 
@@ -42,12 +44,12 @@ cd /home/ubuntu-24-04/Desktop/llq
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 FOLLOWER_PORT='/dev/serial/by-id/REPLACE_WITH_CONFIRMED_LLQ_FOLLOWER'
-ros2 run dual_arm_teleop mirror_node --ros-args \
-  --params-file src/dual_arm_bringup/config/mirror.usb.yaml \
-  -p follower_port:="$FOLLOWER_PORT"
+# 旧命令（已删除）：ros2 run dual_arm_teleop mirror_node --ros-args \
+#   --params-file src/dual_arm_bringup/config/mirror.usb.yaml \
+#   -p follower_port:"$FOLLOWER_PORT"
 ```
 
-该命令不自动enable或follow；它也不是纯只读采集工具，运行异常/退出可能尽力发ESTOP。标零前可使用专门的[只读工具](<../tools/follower_readonly.py>)，仅GET_STATUS，退出仅关闭串口：
+该命令不自动enable或follow；它也不是纯只读采集工具，运行异常/退出可能尽力发ESTOP。标零前可使用专门的[只读工具](<../../leader_ws/tools/follower_readonly.py>)，仅GET_STATUS，退出仅关闭串口：
 
 ```bash
 python3 tools/follower_readonly.py --port "$FOLLOWER_PORT" --transport usb_cdc

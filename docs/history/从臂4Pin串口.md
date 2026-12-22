@@ -1,6 +1,8 @@
 # 从臂串口诊断与接线历史
 
-> **本方案整体已被逐飞无线串口方案取代（2026-12-17 联调起使用 SEEKFREE 无线模块 /dev/ttyACM0 + mirror.wireless.yaml）。本文仅作 4Pin 接线与诊断历史记录。**
+> **本方案整体已被逐飞无线串口方案取代（2026-12-17 联调起使用 SEEKFREE 无线模块 /dev/ttyACM0）。本文仅作 4Pin 接线与诊断历史记录。**
+>
+> **2026-12-22 更新：旧 `dual_arm_teleop` 镜像路径（`mirror_node`、`mirror.wireless.yaml`、`teleop.launch.py`、`tools/llq hardware`）已删除。当前从臂联调使用 `follower_fw/tools/gravity_follow.py`。本文引用的旧配置与命令不再可用。**
 
 > **当前查询应答整理版：USART1，PB7 RX、PA9 TX，AF7。** 115200、8N1；对端TX接PB7，对端RX接PA9，GND共地。临时2Hz主动广播已关闭，GET_STATUS查询后才回复同序号STATUS+ACK。此前同接线诊断版已完成一次完整双向往返；该整理版随后已烧录，10～20秒查询可双向应答，但出现reason4传输故障锁停，CAN未记录故障，不能宣称稳定；后续新增UART首次故障记录版，仅离线修改，尚未烧录。以下PG9/PG14与主动广播章节是历史记录，不适用于最新固件。
 
@@ -8,7 +10,7 @@
 
 新增首次UART故障诊断，不放宽保护：PE/FE/NE/ORE、RX满、TX满、TX停滞分别计数，保留首次原因、寄存器与队列占用，直到重启。首次magic提交后才有效；协议CRC字段为主service时刻快照，非IRQ时刻。可用`python3 tools/follower_debug_snapshot.py --read-stlink`只读查看，但必须确认当前ELF与C板实际程序一致；默认不加该参数仅dry-run。
 
-新诊断版仅离线编译，不能拿新RAM地址直接解释仍运行旧程序的C板。继续查询已有锁停不会自动清除故障。详细布局和验证见[UART诊断修改记录](<../reports/follower_uart_first_fault_validation.md>)。
+新诊断版仅离线编译，不能拿新RAM地址直接解释仍运行旧程序的C板。继续查询已有锁停不会自动清除故障。详细布局和验证见[UART诊断修改记录](<../../reports/follower_uart_first_fault_validation.md>)。
 
 ## 接口确认
 
@@ -24,13 +26,13 @@
 
 ## 已验证USB版备份
 
-改动前完整归档[USB零位验证成功版本](<../backups/llq_usb_zero_verified_20261216_033042.tar.gz>)，包含源码、文档、配置、工具、报告以及ELF/BIN。SHA256：
+改动前完整归档[USB零位验证成功版本](<../../backups/llq_usb_zero_verified_20261216_033042.tar.gz>)，包含源码、文档、配置、工具、报告以及ELF/BIN。SHA256：
 
 ```text
 87576480652865ddb9dc61f6151ace1b8eb40692f37a11ecfc9ad4a5050f1bf7
 ```
 
-该USB版现场验证：七轴新鲜反馈健康、全部失能，用户确认参考姿态零位中位数均为0，见[标零记录](<../config/follower.zero_20261216_032433.json>)与[验证报告](<../reports/follower_readonly_20261216_032809.json>)。备份保留不覆盖；需要恢复时先解包到另一个新目录核对，不直接覆盖运行工作区。
+该USB版现场验证：七轴新鲜反馈健康、全部失能，用户确认参考姿态零位中位数均为0，见[标零记录](<../../backups/leader_config_history_20261222/follower.zero_20261216_032433.json>)与[验证报告](<../../reports/follower_readonly_20261216_032809.json>)。备份保留不覆盖；需要恢复时先解包到另一个新目录核对，不直接覆盖运行工作区。
 
 ## 本轮改动与不变项
 
@@ -46,7 +48,7 @@
 
 ## 上位机
 
-现有[无线配置](<../src/dual_arm_bringup/config/mirror.wireless.yaml>)显式wireless_uart、明确端口、115200、10Hz目标/10Hz状态，最大速度.05rad/s/步长.005rad，反馈新鲜度.2s不放宽，七轴全映射。直接USB-TTL也用这类显式串口模式与CRC协议握手，不假冒原生USB cafe:4001。
+原无线配置 `mirror.wireless.yaml` 已随旧镜像路径删除；当前主机为 `follower_fw/tools/gravity_follow.py`（异步 0x14 目标、1 s 状态查询、C 板 300 ms 目标超时）。直接USB-TTL也用这类显式串口模式与CRC协议握手，不假冒原生USB cafe:4001。
 
 只读测试（烧录并接线确认后才执行）：
 

@@ -1,4 +1,6 @@
-# 七轴 1:1 从臂：大疆 C 板无线 POSVEL 使用手册（历史版本）
+# 七轴 1:1 从臂：大疆 C 板无线 POSVEL 使用手册（历史版本）——已删除
+
+> **2026-12-22：本文描述的 `mirror_node` / `mirror.wireless.yaml` 路径已删除，命令不再可用。当前无线联调使用 `follower_fw/tools/gravity_follow.py`。**
 
 > 本文保留早期无线版本设计。后续已通过[USB](<从臂USB直连.md>)完成七轴反馈与软件零位验证并备份，当前源码再改回[4Pin USART6](<从臂4Pin串口.md>)，请以最新4Pin说明为准。早期无线查询未收到回复；零位是在USB连通后完成。下文“本次未烧录”描述最初实现阶段，不是后续调试总记录。
 
@@ -90,7 +92,7 @@ ROS 从臂反馈新鲜度要求为 **≤0.2 s**，主臂反馈也有独立新鲜
 
 ## 5. 固件状态与安全行为
 
-已交叉核对 [follower.c](../follower_fw/app/follower.c)、[follower.h](../follower_fw/app/follower.h)、[config.c](../follower_fw/app/config.c) 以及 ROS 的 [node.py](../src/dual_arm_teleop/dual_arm_teleop/node.py)、[link.py](../src/dual_arm_teleop/dual_arm_teleop/link.py)。按当前新固件实际实现：
+已交叉核对 [follower.c](../../follower_fw/app/follower.c)、[follower.h](../../follower_fw/app/follower.h)、[config.c](../../follower_fw/app/config.c)；原 ROS 侧 `node.py`/`link.py` 已随镜像包删除，链路层迁到 `leader_ws/tools/llq_wire/link.py`（只读探测）。按当前新固件实际实现：
 
 - 上电状态为 `DISABLED(0)`，主动发送失能指令；不会自动 enable。
 - `ENABLE` 是异步过程：先失能并等待新反馈，锚定当前位置，再发 POSVEL 使能并等待 enabled 反馈；完成后进入 `HOLD(1)`。总使能等待上限 240 ms。未完成不能把服务“已提交”理解为已使能。
@@ -109,7 +111,7 @@ ROS 端 `follow=false` 不是普通暂停：会锁存 STOP 并尽力发 ESTOP。
 
 ### 6.1 配置与身份识别
 
-新的无线配置为 [mirror.wireless.yaml](../src/dual_arm_bringup/config/mirror.wireless.yaml)，关键项如下：
+原无线配置 `mirror.wireless.yaml` 已删除（当前主机为 `follower_fw/tools/gravity_follow.py`），原关键项如下：
 
 | 参数 | 配置值 | 含义 |
 |---|---|---|
@@ -171,7 +173,7 @@ ros2 service call /mirror_node/enable std_srvs/srv/SetBool '{data: false}'
 
 ## 7. 离线检查、验收与限制
 
-固件的 [Makefile](../follower_fw/Makefile) 提供以下离线构建/测试入口（不包含烧录步骤）：
+固件的 [Makefile](../../follower_fw/Makefile) 提供以下离线构建/测试入口（不包含烧录步骤）：
 
 ```bash
 cd /home/ubuntu-24-04/Desktop/llq/follower_fw

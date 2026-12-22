@@ -25,15 +25,15 @@ llq/
 
 ## 操作手册
 
-当前真机联调使用**逐飞无线串口**（SEEKFREE /dev/ttyACM0，`mirror.wireless.yaml`，目标/状态各 5Hz，j4 反向映射，全轴跟随）；`tools/llq hardware` 启动方式与完整序列见根目录 `命令.txt`。以下为各连接方式的历史与参考说明：
+当前真机联调使用**逐飞无线串口**（SEEKFREE /dev/ttyACM0）配合 `follower_fw/tools/gravity_follow.py`：主机订阅 `/leader/joint_states` 与 `/leader/status`，向 C 板异步发送六轴目标 `0x14`（每 100 ms），状态查询 1 s 一次。旧 `dual_arm_teleop` 镜像路径（`mirror_node`、`teleop.launch.py`、`tools/llq hardware`、`mirror*.yaml`）已删除。完整序列见根目录 `命令.txt`。以下为各连接方式的历史与参考说明：
 
-- [历史：从臂4Pin串口](<docs/从臂4Pin串口.md>)：早期 4Pin 方案（该文档记 USART6，固件 README 记当前板级为 USART1 PA9/PB7；两者均早于无线方案，接线以固件源码为准）。USB零位验证版已完整备份。
-- [已废弃：从臂USB直连](<docs/从臂USB直连.md>)：原生USB零位版在C板验证成功；当前固件不再提供USB控制，对应 `mirror.usb.yaml` 已废弃。
-- [早期逐飞无线设计记录](<docs/从臂C板无线POSVEL.md>)：保留历史设计及带宽限制；当前实际配置即上述无线方案。
+- [历史：从臂4Pin串口](<docs/history/从臂4Pin串口.md>)：早期 4Pin 方案（该文档记 USART6，固件 README 记当前板级为 USART1 PA9/PB7；两者均早于无线方案，接线以固件源码为准）。USB零位验证版已完整备份。
+- [已废弃：从臂USB直连](<docs/history/从臂USB直连.md>)：原生USB零位版在C板验证成功；当前固件不再提供USB控制，对应 `mirror.usb.yaml` 已随旧镜像路径一并删除。
+- [早期逐飞无线设计记录](<docs/history/从臂C板无线POSVEL.md>)：保留历史设计及带宽限制；当前实际配置即上述无线方案。
 
 - [主臂重力补偿首次故障诊断](<docs/主臂重力补偿故障诊断.md>)：整臂突然掉力时区分控制器首因与后续硬件锁停，不取消保护。
 - [仅主臂启动](<docs/仅主臂启动.md>)：独立 `tools/llq leader` 入口，不需要从臂串口；含完整命令和先决条件。
-- [从臂自动回零](<docs/从臂自动回零.md>)：`/mirror_node/home` 关节空间最小 jerk 回软件零点。
+- [已删除：从臂自动回零](<docs/history/从臂自动回零.md>)：原 `/mirror_node/home` 关节空间最小 jerk 回零点，随旧镜像路径删除；当前从臂回零由 C 板固件 `0x0F`/`0x10` 实现。
 
 - [命令行与重力补偿调参](docs/命令行与重力补偿调参.md)：按顺序列出编译、模拟、状态观察、主臂kp/kd与从臂跟随、参数修改、真机启停命令及解释。
 - [真机验收](docs/COMMISSIONING.md) · [验证记录](docs/VALIDATION.md)
@@ -42,11 +42,10 @@ llq/
 
 | 包 | 唯一职责 | 换硬件时的改动范围 |
 |---|---|---|
-| `dual_arm_description` | 七轴 CAD 模型、质量/质心、mesh | 更换模型资源并验证关节名称 |
+| `dual_arm_description` | 六轴 CAD 模型、质量/质心、mesh | 更换模型资源并验证关节名称 |
 | `dual_arm_interfaces` | 明确的反馈有效性消息 | 通常不变 |
 | `dual_arm_hardware` | 传输 adapters、MIT 编解码、标定、生命周期 | 修改对应 adapter/硬件参数 |
 | `dual_arm_controllers` | Pinocchio 重力前馈、电机内置 MIT KP/KD 指令、反馈力矩联锁 | 模型与逐轴控制参数 |
-| `dual_arm_teleop` | 映射、实际对齐、从臂协议、联锁 | 映射或从臂 adapter |
 | `dual_arm_bringup` | 校验配置、组合模块、launch/RViz | 设备和场景配置 |
 
 ```text
@@ -54,9 +53,9 @@ controller_manager 200Hz → C++ GravityController → q/dq/kp/kd/FF → LeaderS
                               ↑                           ↓
                          Pinocchio           新鲜反馈/校准/错误码
                               ↓ 同采样时间戳的JointState + LeaderStatus
-                           MirrorCore（无线5Hz，有线最高50Hz）→ CRC16 → 从臂固件
+                     gravity_follow.py（主机）→ CRC16 0x14 异步目标 → 从臂 C 板固件
                               ↑                  ↓
-                       真实误差/联锁 ← STATUS/ACK/NACK
+                       状态查询 0x0d/0x10/0x12/0x16 ← 应答/ACK/NACK
 
 JointState → robot_state_publisher → TF → RViz（不直接访问CAN）
 ```
@@ -83,16 +82,7 @@ mock 自动激活模拟主臂，但**不会自动使能从臂或开始跟随**�
 
 也可使用快捷入口：`tools/llq build`、`tools/llq test`、`tools/llq mock rviz:=true`、`tools/llq display`、`tools/llq smoke`，不依赖终端当前目录；默认不访问真机。
 
-另一个终端（source相同环境）：
-
-```bash
-ros2 service call /mirror_node/enable std_srvs/srv/SetBool '{data: true}'
-ros2 service call /mirror_node/follow std_srvs/srv/SetBool '{data: true}'
-ros2 service call /mirror_node/estop std_srvs/srv/Trigger '{}'
-ros2 service call /mirror_node/reset std_srvs/srv/Trigger '{}'
-```
-
-reset 只在匹配应答及新的健康反馈后解除锁存，**不会自动跟随**。`follow:false` 与 estop 一样冻结并锁停；`enable:false` 才是电机失能，存在下垂危险。
+主臂 mock 不包含从臂路径：旧 `/mirror_node/*` 服务已随 `dual_arm_teleop` 删除。真机从臂跟随在另一终端运行 `follower_fw/tools/gravity_follow.py`，C 板 300 ms 无目标即退回本地空载重力补偿；停机只靠独立硬件急停或切断动力。
 
 纯模型显示：`ros2 launch dual_arm_bringup display.launch.py`。显示模式的滑条仅产生 JointState，没有有效性消息，不能被镜像节点当作健康主臂驱动从臂。
 
@@ -104,7 +94,7 @@ colcon test-result --verbose
 python3 tools/mock_smoke.py
 ```
 
-最后一条只允许固定mock launch，使用DDS域87，检查七轴健康、TF、主臂gravity模式、模拟从臂使能/跟随、冻结、复位不自动重启和状态发布频率，并退出其启动的进程。结果在 `reports/`；历史通过记录不代表本版已经测试，见验收记录。
+最后一条只允许固定mock launch，使用DDS域87，检查六轴健康、TF、主臂gravity模式、无 hold 服务和状态发布频率，并退出其启动的进程。结果在 `reports/`；历史通过记录不代表本版已经测试，见验收记录。
 
 当前模型独立重力对拍及复现说明见 `src/dual_arm_controllers/README.md`。
 
@@ -115,8 +105,7 @@ python3 tools/mock_smoke.py
 复制该模板到自己的配置，核对设备读回、零位、方向、传动比、机械限位和TIMEOUT，再填写commissioning检查及明确设备路径。目前仍为 `commissioned:false`，不能仅为绕过检查将字段设true。个人配置 `config/leader.zero_20261215_235243.yaml` 已迁移为kp全0、kd承接旧阻尼值，零位保持不变；迁移不代表真机验收。
 
 ```bash
-ros2 launch dual_arm_bringup teleop.launch.py \
-  profile:=/absolute/path/to/verified.yaml follower_port:=/dev/serial/by-id/your-follower
+ros2 launch dual_arm_bringup leader.launch.py profile:=/absolute/path/to/verified.yaml
 ```
 
 真机仅启动 inactive 主臂和关闭的跟随门，**还需显式激活硬件与控制器**。具体顺序和风险见 `docs/COMMISSIONING.md`。本轮没有连接、使能、设零或烧录任何真机。
@@ -128,7 +117,7 @@ ros2 launch dual_arm_bringup teleop.launch.py \
 - 控制侧按关节名映射模型，不假设Pinocchio内部向量顺序。
 - 主从使用真实从臂反馈判断对齐，发布逐轴跟踪误差和最大误差。
 - 帧浮点精度不等于机械精度：编码器量化、零位误差、外部传动、摩擦、负载、通信延迟均需实机测量。
-- j4/j6 屏蔽仅存在于 mock 默认配置（hold_joints=[4,6]）；当前 `mirror.wireless.yaml` 为全轴跟随（hold_joints 空）且 j4 反向映射（sign=-1）。换 mirror profile 时必须核对 sign/hold_joints 语义。
+- 从臂 J0 跟随目标在 C 板固件内取反（`reference_follow_sign.h`），其余 J1–J5 同向；主机发送的仍是主臂 ROS 关节角。
 - 200Hz是软件目标频率，不是硬实时保证；当前系统是否授予RT权限必须另行配置验证。
 
 ## 来源与保护

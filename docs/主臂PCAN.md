@@ -2,7 +2,7 @@
 
 > 最新：用户再次明确只复制参考运行逻辑，保留七轴和已调KP/KD。reference_runtime=true采用同步ReferenceBus，动态寄存器读取、FB/FC启用、ERR/陈旧反馈缓存、发送错误处理、软限位与五轮zero后FD均参照参考；不再保留旧运行状态/命令看门狗/硬限位/总PD预算停机。详见同目录《参考项目运行策略.md》。取消保护不代表ID6/7通信已修复；launch仍inactive，显式启用由用户操作。
 
-当前选用配置config/leader.bounds628.yaml已将transport改为socketcan、device改为can0；CAN 1Mbps。原串口配置完整备份为config/leader.damiao_before_pcan_20261216_053612.yaml。离线校验确认仅这两项不同。
+当前选用配置config/leader.bounds628.yaml已将transport改为socketcan、device改为can0；CAN 1Mbps。原串口配置已归档到 `backups/leader_config_history_20261222/leader.damiao_before_pcan_20261216_053612.yaml`。离线校验确认仅这两项不同。
 
 七轴ID1～7、反馈ID0x11～0x17、零偏、KP/KD、重力参数和限位保留；j1力矩限值28Nm、其余10Nm。仍是七轴LLQ控制，不复制参考项目六轴模型。reference_runtime=true时200ms只用于对外新鲜度；configure必须MST寄存器应答，但activate不再要求fresh/ERR1确认。同配置为false时才恢复旧启动探测、反序400us和运行200ms等保护。
 

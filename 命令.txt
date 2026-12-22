@@ -24,7 +24,7 @@ source install/setup.bash
 
 2. 只读检查进程与设备：
 
-pgrep -af 'ros2_control_node|leader.launch.py|teleop.launch.py|mirror_node'
+pgrep -af 'ros2_control_node|leader.launch.py|gravity_follow.py'
 ip -details -statistics link show can0
 lsusb
 ls -l /dev/serial/by-id/
@@ -41,7 +41,7 @@ sudo ip link set can0 up
 ip -details -statistics link show can0
 
 若 can0 已 UP 且为 1 Mbps，不必重配。ERROR-ACTIVE 是正常 CAN 状态名；
-它不等于七轴都已应答。无人发查询时 candump 没帧也不等于硬件坏了。
+它不等于六轴都已应答。无人发查询时 candump 没帧也不等于硬件坏了。
 
 二、只开主臂重力补偿（不连接从臂）
 ------------------------------------------------------------
@@ -64,7 +64,7 @@ ros2 control list_controllers
 python3 tools/leader_power.py on --supported-and-authorized
 timeout 5s ros2 topic echo /leader/status --once
 
-检查：fault=false，mode=gravity，七轴 valid=true、error_code=1。
+检查：fault=false，mode=gravity，六轴 valid=true、error_code=1（主臂已拆除 J6）。
 timeout 命令只读状态，5 秒无消息会退出，不代表电机已停止。
 保持扶持直到渐入完成。反馈异常、突然掉力或抖动时停止试验，必要时物理急停。
 
@@ -78,6 +78,8 @@ tools/llq leader profile:="$PWD/config/leader.home.yaml" enable_home:=true rviz:
 
 leader.home.yaml 为严格运行模式，启动会校验回零前提，不能仅为绕过检查伪造验收字段。
 节点启动不使能、不自动回零，也不启动从臂。
+若要用当前 leader.bounds628.yaml 调好的 controller 参数做回零，改用 leader.home.current.yaml
+（同样的六轴参数，严格回零模式和验收标记）；leader.home.yaml 保留旧调参。
 
 终端 B：按第一节加载环境；确认 inactive、安全支撑后开启补偿：
 
@@ -91,7 +93,7 @@ timeout 5s ros2 topic echo /leader/status --once
 ros2 service call /leader/home std_srvs/srv/Trigger '{}'
 
 success=True 只表示请求排队，不代表已执行、已到位或运动安全。
-回零基于当次实际姿态生成五次关节空间轨迹，终点为已有软件标定的七轴 0 rad；
+回零基于当次实际姿态生成五次关节空间轨迹，终点为已有软件标定的六轴 0 rad；
 不重新设零、不保证末端直线、不避障，不自动带动从臂。
 
 查看实际偏差：
@@ -125,14 +127,15 @@ ros2 control list_controllers
 off 报错不代表已失能，保持支撑并使用现场独立断电手段。
 若节点由助手后台启动，请先确认其 job/进程，再由助手停止，不另起重复节点。
 
-五、只读七轴滑块
+五、只读六轴滑块（dual_arm_bringup slider_gui）
 ------------------------------------------------------------
-主臂已有有效 /leader/joint_states 时，单独开窗口：
+旧 dual_arm_teleop 七轴滑块/镜像入口已删除；只读六轴滑块已迁到 dual_arm_bringup。
+查看主臂姿态也可以直接用第二节的 RViz 或查询 /leader/joint_states。
 
 cd ~/Desktop/llq/leader_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-ros2 run dual_arm_teleop slider_gui
+ros2 run dual_arm_bringup slider_gui
 
 需要一并打开 RViz（不要重复开多套显示）可改用：
 
@@ -145,58 +148,33 @@ ros2 launch dual_arm_bringup leader_slider.launch.py
 
 六、主从无线联调（仅在需要从臂时）
 ------------------------------------------------------------
-先确认主臂旧 launch 已停、串口身份正确；从臂电源、机械支撑、温度和保护均正常。
-终端 A：
+旧镜像路径（tools/llq hardware、teleop.launch.py、mirror_node、mirror*.yaml）已删除。
+当前从臂联调 = 主臂 leader.launch.py + 跟随主机 gravity_follow.py，完整步骤见第十六节。
+
+终端 A（主臂）：
 
 cd ~/Desktop/llq/leader_ws
-tools/llq hardware \
-  profile:="$PWD/config/leader.bounds628.yaml" \
-  mirror_profile:="$PWD/src/dual_arm_bringup/config/mirror.wireless.yaml" \
-  follower_port:=/dev/serial/by-id/usb-SEEKFREE_SEEKFREE_Wireless_Com_Port_055A52E71E28-if00 \
-  rviz:=true
+tools/llq leader profile:="$PWD/config/leader.bounds628.yaml" rviz:=true
 
-逐飞端口名是历史确认的本机设备；更换适配器后先核实 by-id，勿猜用 CH340。
 终端 B：按第一节加载环境，分别检查和使能主臂：
 
 ros2 control list_hardware_components
 ros2 control list_controllers
 python3 tools/leader_power.py on --supported-and-authorized
 timeout 5s ros2 topic echo /leader/status --once
-timeout 5s ros2 topic echo /teleop/state --once --full-length
 
-主臂与从臂反馈健康，若有锁存先查明原因。仅在确认允许恢复后逐条执行：
+终端 C（从臂跟随）：
 
-ros2 service call /mirror_node/reset std_srvs/srv/Trigger '{}'
+cd ~/Desktop/llq/leader_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+export ROS_DOMAIN_ID=0
+python3 ../follower_fw/tools/gravity_follow.py --port /dev/ttyACM0
 
-等待 ACK + 新健康 STATUS，确认镜像回 IDLE 后再使能从臂：
-
-ros2 service call /mirror_node/enable std_srvs/srv/SetBool '{data: true}'
-timeout 5s ros2 topic echo /teleop/state --once --full-length
-
-确认从臂 HOLD（state=1）、反馈健康，且主从路径安全后才开启跟随：
-
-ros2 service call /mirror_node/follow std_srvs/srv/SetBool '{data: true}'
-timeout 5s ros2 topic echo /teleop/state --once --full-length
-
-服务成功不代表后续必然正常，继续监控实际反馈。
-无线目标/状态均5Hz，最大目标速度0.25 rad/s，单步0.05 rad；j4反向，全轴参与。
-从臂当前为 MIT 位置PD，无重力前馈；准确参数以 follower_fw/app/config.c 为准。
-
-暂停（冻结并锁停，不等于电机失能）：
-
-ros2 service call /mirror_node/follow std_srvs/srv/SetBool '{data: false}'
-
-软件急停请求（不是独立硬件急停）：
-
-ros2 service call /mirror_node/estop std_srvs/srv/Trigger '{}'
-
-完整停机：先支撑双臂，再显式失能从臂和主臂：
-
-ros2 service call /mirror_node/enable std_srvs/srv/SetBool '{data: false}'
-python3 tools/leader_power.py off --supported-and-authorized
-
-核实真实失能后回终端 A Ctrl+C。通信故障时不能保证失能帧送达，必要时物理断电。
-从臂 reason=4/flags=9：先诊断 CAN/UART/反馈，不自动复位、重启C板或反复使能。
+主臂与从臂反馈健康后主机自动发送目标；C 板 300 ms 无目标退回本地空载重力补偿。
+参考上电版从臂没有软件急停：暂停/停机必须先可靠支撑双臂，再使用独立硬件急停或切断动力。
+主臂停机：python3 tools/leader_power.py off --supported-and-authorized，核实失能后回终端 A Ctrl+C。
+通信故障时不能保证失能帧送达，必要时物理断电。
 
 七、参数修改位置（停机后修改，勿在线覆盖）
 ------------------------------------------------------------
@@ -207,7 +185,7 @@ python3 tools/leader_power.py off --supported-and-authorized
 
 两份文件的 controller 参数可能不同，修改哪份就用哪份 profile 启动。
   controller.gravity_gains：逐轴重力前馈增益
-  controller.kp / kd：正常补偿增益，顺序 j0..j6
+  controller.kp / kd：正常补偿增益，顺序 j0..j5（主臂 J6 已拆除）
   controller.ramp_seconds：渐入时间
   joints[].offset：软件零点，调手感不要改
   joints[].lower / upper：关节限位，不是滑块显示范围
@@ -218,9 +196,8 @@ python3 tools/leader_power.py off --supported-and-authorized
 搜索 update_home、home_duration_、command_parameters.kp.fill / kd.fill，勿依赖旧行号。
 
 滑块范围：
-  leader_ws/src/dual_arm_teleop/dual_arm_teleop/slider_gui.py 中 slider_span
-镜像配置：
-  leader_ws/src/dual_arm_bringup/config/mirror.wireless.yaml
+  leader_ws/src/dual_arm_bringup/dual_arm_bringup/slider_gui.py 中 slider_span
+（旧 mirror*.yaml 镜像配置已删除）
 从臂电机表、传动比、零点、kp/kd：
   follower_fw/app/config.c
 
@@ -311,7 +288,11 @@ reason=4：从臂可能有CAN、UART或反馈故障，不能只凭一个reason�
 LeaderSystem unconfigured / 控制器inactive：当前无正常控制，不要假定有托举；
 可靠支撑后检查首个故障日志，先排查再重启。
 
-十一、从臂PCAN直接重力补偿（当前流程，不经过C板）
+十一、从臂PCAN直接重力补偿（备用路径，不经过C板）
+------------------------------------------------------------
+【2026-12-22 标注】当前实机流程走 C 板串口（第十六节 gravity_follow.py）。
+本节的 follower_ws PCAN 直控路径仍然保留，但与 C 板控制互斥：
+两套同时运行会同时向电机发 MIT 帧。调试 C 板流程时不要启动本节任何命令。
 ------------------------------------------------------------
 本节仅为命令行CLI模式：follower.gravity.yaml，operation_mode=cli。
 正常六轴kp=0（重力前馈+阻尼），夹爪kp=0（仅阻尼，无夹爪重力前馈），可手动拖动。
@@ -372,7 +353,7 @@ ros2 service call /follower_gravity/release_hold std_srvs/srv/Trigger '{}'
 从臂六轴回零（实际到位尚未完成验收，之前曾触发跟踪误差锁停）：
 必须重启加载新版节点，正常gravity使能且渐入完成、六轴反馈健康并停稳，路径无碰撞时才可使用。
 只回J0–J5到从臂自己标定的0 rad，不动主臂、不重新定零。
-CLI模式七轴回零时，第7电机按gripper_home闭合到A端（当前标定+1.233320475 rad），
+CLI模式七轴回零时，第7电机按gripper_home闭合到A端（当前标定+1.141354798 rad），
 必须空夹爪、夹点区域无人。Viser模式home只回J0–J5，夹爪原目标开度保持不变、不闭合。
 
 ros2 service call /follower_gravity/home std_srvs/srv/Trigger '{}'
@@ -461,7 +442,7 @@ nano ~/Desktop/llq/follower_ws/src/follower_gravity/config/follower.gravity.yaml
   gripper_hold.enabled：是否接管第7电机，当前true，改后需重启
   gripper_hold.kp/kd：夹爪电机侧增益；CLI当前0/0.1，Viser当前20/1.5，不除六轴ratio
   gripper_hold.effort_limit：电机侧估算PD力矩约束，不是测量的安全夹持力
-  gripper_hold.closed_xout/open_xout：重新标定的闭合+1.233320475 rad、全开-1.794757605 rad；
+  gripper_hold.closed_xout/open_xout：重新标定的闭合+1.141354798 rad、全开-1.795503191 rad；
                        CLI已同步；当前Viser文件仍写旧端点，夹爪真机运动前必须核对/修正
   gripper_hold.finger_travel：单指行程0.058 m；线性映射中间开度仍需核对
   home：六轴回零增益/峰值速度/到位条件，与正常补偿controller参数分开
@@ -662,8 +643,9 @@ timeout 5s ros2 topic echo /follower_gravity/control_status --once --full-length
 首版限制：末端目标距起点<=0.1m、2..100路点、每轴距起点<=0.5rad，
 每段关节差<=0.1rad、峰值速度<=0.08rad/s、峰值加速度<=0.2rad/s²、总时间<=60s。
 服务端独立复核上述运动约束和起点/夹爪反馈；不依赖网页放行。
-已核对映射后的规划限位统一取config/planning_limits.yaml：
-J0[-6.28,6.28]、J1[-3.14,0]、J2[0,5.90]、J3[-2.10,1.34]、J4[0,3.14]、J5[-6.28,6.28] rad；
+已核对映射后的规划限位统一取config/planning_limits.yaml（J1–J4 在上下限各放宽5°，J0/J5已到电机量程上限）：
+J0[-6.28,6.28]、J1[-3.227266,0.087266]、J2[-0.087266,5.987266]、J3[-2.187266,1.427266]、
+J4[-0.087266,3.227266]、J5[-6.28,6.28] rad；
 J6L[-0.058,0]、J6R[0,0.058] m。它们用于规划/逆解和完整路径服务端准入，不改CAN方向/零点。
 Viser六轴逐轴运动、完整路径执行、到位保持统一使用follower.viser.yaml的controller.kp/kd，
 gravity_gains和ramp_seconds也仍来自controller；jog中的旧六轴kp/kd字段不再控制真机增益。
@@ -729,9 +711,9 @@ bash
 # 张开到全开端点并保持
 ros2 service call /follower_gravity/gripper_open std_srvs/srv/Trigger '{}'
 
-# 夹到刚刚读取的夹住角度 -0.197884 rad 并保持
+# 夹到刚刚读取的夹住角度 -0.317103 rad 并保持
 ros2 service call /follower_gravity/gripper_grip \
-  follower_interfaces/srv/GripperTarget '{target_xout_rad: -0.197884}'
+  follower_interfaces/srv/GripperTarget '{target_xout_rad: -0.317103}'
 
 # 闭合到全闭端点并保持（夹着物体时不要用）
 ros2 service call /follower_gravity/gripper_close std_srvs/srv/Trigger '{}'
@@ -814,7 +796,7 @@ home-confirm
    这是实际运动命令，只回 J0–J5 的 ROS 软件零位，夹爪不参与。ACK 仅表示接受。
    home=1 执行中，home=2 实测到位并持续持位；home=3/4/5 分别为跟踪超限/超时/反馈或命令异常。
    回零后继续保活，不重复发送回零。当前固件仍禁止带载回零（夹爪已新增主动位置保持，但带载回零尚未验证）。
-   六轴回零关节侧 KP=[80,150,130,150,150,30]，KD=[1.5,3.5,2.5,1.5,1.5,1.5]，
+   六轴回零关节侧 KP=[80,150,130,150,120,30]，KD=[1.5,3.5,2.5,1.5,1.5,1.5]，
    KP渐入0.5秒，五次曲线回零，最大速度0.703125 rad/s。保留原有跟踪与力矩保护，不自动避障。
 
 4. 停机：先可靠支撑从臂及任何重物，再次长按 KEY 1 秒请求停机，现场确认电机失能。
@@ -830,11 +812,11 @@ home-confirm
 夹爪及负载操作（新版固件烧录后，在同一 console 终端输入；不是 shell 命令）：
 open-confirm                     # 张开至 ROS 全开端点
 close-confirm                    # 闭合至 ROS 全闭端点
-grip-confirm -0.197884           # ROS 历史夹持目标（电机侧 rad）；仅在物体和夹持位置未变且现场确认后使用
+grip-confirm -0.317103           # 当前夹持目标（电机侧 rad）；仅在物体和夹持位置未变且现场确认后使用
 payload-on-confirm               # 实际夹牢并确认2.2kg负载后，开启补偿
 payload-off-confirm              # 先可靠支撑重物并确认不再承重，再退出负载补偿
 
-夹爪当前 ROS 端点：全开 -1.794757605 rad、全闭 +1.233320475 rad；KP=40、KD=2.1、力矩上限8 N·m。
+夹爪当前 ROS 端点：全开 -1.795503191 rad、全闭 +1.141354798 rad；运动 KP=20/KD=1.5、到位保持 KP=40/KD=2.1、力矩上限8 N·m。
 夹爪状态 gripper=0 空闲、1 运动、2 等待到位、3 保持、4 故障；action=1 开、2 闭、3 grip。
 gripper=3/action=3 仅表示指定夹住目标已到位保持，不证明实际抓牢。负载开启须人工确认；
 等待 scale=0 才允许松开夹爪。空载、停稳、渐入完成才接受夹爪动作，运动与回零互斥。
@@ -852,3 +834,161 @@ python3 tests/check_gravity_model.py
 回零参数在 app/gravity_home.c（ROS home 参数快照，修改ROS home时需同步更新）；
 空载/负载模型及映射由上述生成器读取 follower_ws/src/follower_gravity/config/follower.gravity.yaml。
 烧录须先按第九节安全断开电机动力、备份旧Flash，确认目标C板。构建不等于已经烧录。
+
+十六、主臂拖动 → C 板从臂六轴跟随（空载，待实机验证）
+------------------------------------------------------------
+先按第二节启动主臂重力补偿；主臂只读反馈用于跟随。停止 gravity_console.py（串口同一时刻只能有一个程序），
+不要启动从臂 PCAN/Viser 控制器。新版跟随固件须另外烧录；下列终端不负责烧录或远程使能。
+
+cd ~/Desktop/llq/leader_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+export ROS_DOMAIN_ID=0  # 若主臂使用其他域，此处须与它一致
+python3 ../follower_fw/tools/gravity_follow.py --port /dev/ttyACM0
+
+两臂可靠支撑、空载、急停可用、运动范围无人且无干涉；主臂有新鲜健康反馈时，终端才保活。
+参考上电版从臂会自动清错、循环补发使能并 4 秒渐入，无需 KEY；确认空载和支撑后等待渐入。
+参考跟随没有 follow-confirm/自动对齐步骤：主臂反馈健康且从臂满足条件后，主机自动发送变化目标。
+主机每 100 ms 异步发送同一目标，不再等待每帧 0x14 ACK；偶发丢 ACK 不会退出。状态查询改为每 1 s 一次；单次状态查询超时只报告并继续等待，连续约 2.5 s 无成功状态才暂停发送目标，不退出进程。主机停止发送后 300 ms，从臂退出位置跟随并保留本地空载重力补偿，新的变化目标自动重新接管。
+前六轴沿用已标定软件零点，不补偿启动姿态差；J1–J5 跟随同向，J0 因主/从物理镜像只对跟随目标取反（C板 J0 反馈和零点方向不变）。主臂已无第七轴，
+从臂夹爪不镜像，保持自身模式；跟随中可在该终端输入以下命令（# 后为说明，可不输入）：
+open-confirm                 # 张开至 ROS 全开端点
+close-confirm                # 闭合至 ROS 全闭端点
+grip-confirm -0.317103       # 电机侧 XOUT 夹持目标；物体和位置未变且现场确认后使用
+payload-on-confirm           # 夹爪已夹牢并确认 2.2kg 负载后开启补偿
+payload-off-confirm          # 先可靠支撑重物并确认不再承重，再退出补偿
+quit                         # 只退出跟随和保活；本地重力补偿可能继续，停机用独立急停/断电
+J6 需独立使能；回零仍不接受。
+J6 夹爪不参与手臂 active/跟随，J6 未使能不会阻塞六轴手臂跟随；0x11 夹爪开合仍要求 J6 自己已使能。
+主机按 50 Hz 读取主臂，目标变化立即发送、不变每 100 ms 重发；从臂目标限速 2.5 rad/s，跟随位置增益恢复原调好的
+关节侧 KP=[80,150,130,150,120,30]、KD=[1.5,3.5,2.5,1.5,1.5,1.5]（500 ms 渐入），目标限制 ±π rad。
+具体保护策略以第十七节和当前固件版本为准。
+主臂反馈过期或不健康时主机会暂停发送目标；恢复健康后继续，本地重力是否退出由从臂 300 ms 超时决定。
+参考上电版本地反馈超过 100 ms 撤掉前馈和 PD；目标流超过 300 ms 退出跟随，保留本地空载重力补偿。
+参考上电版没有软件急停/KEY 停止/位置锁停；停机请先可靠支撑，再使用独立急停或切断动力。
+主臂按第四节单独停机。
+若无线断开，不能假定失能帧已送达或机械臂仍有托举。跟随不自动避障，不做带载测试。
+
+十七、从臂 C 板上电空载重力补偿（独立构建，未做实机验证）
+------------------------------------------------------------
+cd ~/Desktop/llq/follower_fw
+make test
+make -j4 boot-gravity
+
+产物：build/follower_boot_gravity.elf 和 build/follower_boot_gravity.bin。
+普通 make all 仍生成需要 KEY 长按授权的版本，不要混用。上电版每次上电或 MCU 复位均可能自动出力。
+上电版完全按 igh6_jxb 参考固件行为：约 100 ms 发清错，200 ms 起持续轮询并给未使能电机补发使能帧；
+电机晚就绪时无限重试，不执行预检锁停，没有 reason=5。
+本地反馈超过 100 ms 或任一轴未使能/错误时，撤掉重力前馈和 PD，但保持电机使能并继续轮询；恢复后重新 4 秒渐入。
+CAN 发送/提交失败只计入丢包，不因单次发送失败锁停；bus-off 按参考固件每 500 ms 尝试重启。
+重力前馈按原固件分轴电机侧上限饱和：J0/J5 10 N·m、J1 54 N·m、J2–J4 28 N·m；超限截断后继续，不锁停。
+没有 KEY 停止、软件急停、本地位置限位/力矩/跟踪锁停；
+运行时必须使用独立硬件急停并可靠支撑，确认安全后再恢复动力。
+主机停止重发后目标流超过 300 ms 退出位置跟随，保留本地空载重力补偿；新的变化目标自动重新接管。
+0x15/quit 在参考上电版只退出跟随，不关闭本地空载补偿；只有显式 0x03 失能或切断动力才停止。
+主机跟随终端输入过期阈值同为 300 ms；主臂异常时暂停发送，恢复后自动继续。
+上电版不依赖主臂、KEY 或无线串口启动本地空载补偿；跟随、夹爪和回零仍需串口操作。
+任何烧录须另行确认；上电版实测前须确保空载、机械支撑、独立急停可用且运动范围无人。
+
+
+1. 主臂 PCAN
+bash
+
+
+sudo modprobe peak_usb                                   # 加载 PCAN 驱动
+sudo ip link set can0 type can bitrate 1000000           # 主臂 CAN 1 Mbps
+sudo ip link set can0 up                                 # 启动 can0
+ip -details -statistics link show can0                   # 确认 UP、ERROR-ACTIVE
+PCAN 必须接主臂 CAN1。
+
+2. 终端 A：启动主臂
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+export ROS_DOMAIN_ID=0                                   # 同一 ROS 域
+tools/llq leader profile:="$PWD/config/leader.bounds628.yaml" rviz:=true  # 启动六轴主臂+RViz
+3. 终端 B：使能主臂
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+source /opt/ros/jazzy/setup.bash                         # ROS 环境
+source install/setup.bash                                # 主臂工作区环境
+export ROS_DOMAIN_ID=0                                   # 同一 ROS 域
+python3 tools/leader_power.py on --supported-and-authorized  # 主臂使能
+timeout 5s ros2 topic echo /leader/status --once         # 检查六轴健康
+timeout 5s ros2 topic echo /leader/joint_states --once   # 查看 J0–J5 角度
+4. 从臂上电
+给 C 板以及从臂 J0–J6 电机上电。C 板会自动清错、循环使能，并约在 4 秒内完成渐入，无需按 KEY。
+
+等待后确认从臂反馈已恢复：
+
+代码块
+
+
+C 板 seen mask = 0x7f
+J0–J4 读数接近 0（已按当前零位重标）
+startup_scale 完成渐入
+如果 C 板夹爪出现 FAULT 锁存，需先断电再上电，或复位，故障才会清除。
+
+5. 终端 C：启动跟随
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+source /opt/ros/jazzy/setup.bash                         # ROS 环境
+source install/setup.bash                                # 主臂工作区环境
+export ROS_DOMAIN_ID=0                                   # 同一 ROS 域
+python3 ../follower_fw/tools/gravity_follow.py --port /dev/ttyACM0  # 启动六轴跟随主机
+主臂静止时，主机每 100 ms 异步发送同一目标一次；目标/状态 ACK 丢失不会立即退出，状态查询 1 s 一次；若主臂反馈异常，主机暂停发送目标，300 ms 后 C 板回到本地重力补偿。
+
+6. 在终端 C 执行夹爪和负载命令
+代码块
+
+
+open-confirm                 # 张开到新 J6 全开端点 -1.7955032 rad
+close-confirm                # 闭合到新 J6 全闭端点 +1.1413548 rad
+grip-confirm -0.317103       # 当前夹持目标示例；物体或位置变更后需重新确认
+payload-on-confirm           # 确认夹牢并确认 2.2kg 负载后开启补偿
+payload-off-confirm          # 先可靠支撑重物并确认不再承重，再退出补偿
+quit                         # 只退出跟随和保活；C 板本地重力可能继续
+注意：
+
+close-confirm 只用于夹爪空载全闭；夹着物体时改用 grip-confirm；
+payload-on-confirm 没有实际负载时不能使用，否则可能过补偿；
+open-confirm 只有在 payload_scale=0 时才允许；先执行 payload-off-confirm 并等补偿降到 0；
+同一串口不要同时运行 gravity_console.py。
+7. 停止
+代码块
+
+
+quit                         # 在终端 C 输入；停止跟随目标流，不关闭本地重力
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+source /opt/ros/jazzy/setup.bash                         # ROS 环境
+source install/setup.bash                                # 主臂工作区环境
+python3 tools/leader_power.py off --supported-and-authorized  # 主臂失能
+然后在终端 A 按 Ctrl+C。从臂本地重力只能通过独立急停或切断电机动力来停止。
+
+可选：主臂六轴回零
+先停止跟随并退出主臂，再启动：
+
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+export ROS_DOMAIN_ID=0                                   # 同一 ROS 域
+tools/llq leader profile:="$PWD/config/leader.home.current.yaml" enable_home:=true rviz:=true  # 六轴回零配置
+在终端 B 使能后：
+
+bash
+
+
+cd ~/Desktop/llq/leader_ws                               # 进入主臂工作区
+source /opt/ros/jazzy/setup.bash                         # ROS 环境
+source install/setup.bash                                # 主臂工作区环境
+ros2 service list | grep /leader/home                    # 确认回零服务
+ros2 service call /leader/home std_srvs/srv/Trigger '{}' # 执行 J0–J5 回零

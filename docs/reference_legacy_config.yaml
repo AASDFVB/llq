@@ -37,7 +37,7 @@ leader_limit_lo: [-6.28, -4.712, -6.28, -6.28, -6.28, -6.28, -6.28]
 leader_limit_hi: [ 6.28, 0.0, 6.28, 6.28, 6.28, 6.28, 6.28]
 
 # ---------------- 从臂通信（C 板） ----------------
-follower_port: null             # 留空自动识别 C 板 USB-CDC（cafe:4001）；也可写死 /dev/ttyACMx
+follower_port: null             # 历史快照：旧 mirror_node 路径已删除，当前从臂跟随用 follower_fw/tools/gravity_follow.py
 follower_baud: 115200
 target_hz: 50                   # SET_TARGET 下发频率（100Hz 太快，C 板可能处理不过来导致看门狗误判）
 

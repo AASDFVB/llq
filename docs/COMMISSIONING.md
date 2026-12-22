@@ -51,7 +51,7 @@ q_ref_motor = (q_ref_joint - offset) / a
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/Desktop/llq/install/setup.bash
-ros2 launch dual_arm_bringup teleop.launch.py profile:=/absolute/verified.yaml follower_port:=/dev/serial/by-id/verified-follower
+ros2 launch dual_arm_bringup leader.launch.py profile:=/absolute/verified.yaml
 ```
 
 2. 主臂硬件默认inactive，重力控制器也inactive。先确认描述、节点、从臂状态，不能因无主臂状态就直接启用从臂跟随。
@@ -70,12 +70,11 @@ python3 ~/Desktop/llq/tools/leader_power.py on --supported-and-authorized
 `effort_limit`对FF限幅，并按反馈估算 `FF + kp_active×(q_ref-q) - kd_active×dq`，总力矩超限触发故障。电机内部MIT PD不能由上位机软件逐时刻硬饱和；反馈采样间运动和通信延迟可能使实际力矩不同于估计。这些联锁不是安全认证功能，也不是总力矩始终受硬限幅的保证。须在支撑与物理急停条件下验收，故障失能可能下垂。
 
 4. 先kp=0、小重力增益和低力矩阈值验证补偿方向、内环kd和FF限幅/估计总力矩故障；正负角度、多姿态分别检查。若需要kp>0，另行验收回拉启用姿态及其力矩边界。模型不准先标定测量，不能盲目增大gain到3倍以上。
-5. 需要复位从臂历史锁停时请求 `/mirror_node/reset`；必须有新鲜真实反馈，复位不自动跟随。然后显式enable，核对状态，再follow。
-6. 异常时调用 `/mirror_node/estop`，必要时直接物理断电。不要将 `enable:false` 当作冻结，它会失能坠落。
-7. 正常结束先冻结从臂并扶住主臂，再停控制器和失能主臂：
+5. 从臂跟随由 `follower_fw/tools/gravity_follow.py` 负责（异步 0x14 目标、1 s 状态查询）；旧 `/mirror_node/*` 服务已随镜像包删除。C 板夹爪/反馈故障需复位 C 板或断电清除，固件不提供远程清错。
+6. 异常时停止主机发送目标并使用独立硬件急停或物理断电；参考上电版固件没有软件急停。
+7. 正常结束先停跟随主机（`quit` 或 Ctrl+C）并扶住主臂，再停控制器和失能主臂：
 
 ```bash
-ros2 service call /mirror_node/estop std_srvs/srv/Trigger '{}'
 python3 ~/Desktop/llq/tools/leader_power.py off --supported-and-authorized
 ```
 
