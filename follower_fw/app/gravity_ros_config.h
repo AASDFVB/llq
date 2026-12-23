@@ -12,7 +12,7 @@ static const float ros_direction[6] = {1.0f, 1.0f, 1.0f, 1.0f, -1.0f, -1.0f};
 static const float ros_ratio[6] = {2.0f, 1.0f, 2.0f, 1.0f, 1.0f, 1.0f};
 
 /* Joint-angle offset (rad) for the ROS XOUT mapping only. */
-static const float ros_xout_offset[6] = {-0.567361355f, -0.00285035279f, -1.10565197f, 2.71725667f, 0.0322667807f, 0.282440901f};
+static const float ros_xout_offset[6] = {-1.20608377f, 1.00269133f, -1.11677337f, -2.91983819f, -0.0033983551f, 0.282440901f};
 
 /* Motors 1..7: MIT P_M (rad), V_M (rad/s), and torque (N*m) ranges. */
 static const float ros_pmax[7] = {12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f, 12.5664f};

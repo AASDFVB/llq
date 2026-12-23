@@ -16,7 +16,7 @@ joints:
   feedback_id: 17
   direction: 1.0
   ratio: 2.0
-  offset: -0.5673613548275963
+  offset: -1.2060837745665962
   modeled: true
   effort_limit: 3.5
 - name: J1
@@ -24,7 +24,7 @@ joints:
   feedback_id: 18
   direction: 1.0
   ratio: 1.0
-  offset: -0.002850352786939454
+  offset: 1.0026913294560604
   modeled: true
   effort_limit: 40.0
 - name: J2
@@ -32,7 +32,7 @@ joints:
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -1.105651974678084
+  offset: -1.116773366928084
   modeled: true
   effort_limit: 12.0
 - name: J3
@@ -40,7 +40,7 @@ joints:
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: 2.717256665230164
+  offset: -2.9198383092878357
   modeled: true
   effort_limit: 12.0
 - name: J4
@@ -48,7 +48,7 @@ joints:
   feedback_id: 21
   direction: -1.0
   ratio: 1.0
-  offset: 0.03226678073380225
+  offset: -0.0033983550971977486
   modeled: true
   effort_limit: 12.0
 - name: J5

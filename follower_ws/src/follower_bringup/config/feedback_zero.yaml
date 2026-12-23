@@ -11,31 +11,31 @@ axes:
   feedback_id: 17
   direction: 1.0
   ratio: 2.0
-  offset: -0.5673613548275963
+  offset: -1.2060837745665962
 - name: J1
   motor_id: 2
   feedback_id: 18
   direction: 1.0
   ratio: 1.0
-  offset: -0.002850352786939454
+  offset: 1.0026913294560604
 - name: J2
   motor_id: 3
   feedback_id: 19
   direction: 1.0
   ratio: 2.0
-  offset: -1.105651974678084
+  offset: -1.116773366928084
 - name: J3
   motor_id: 4
   feedback_id: 20
   direction: 1.0
   ratio: 1.0
-  offset: 2.717256665230164
+  offset: -2.9198383092878357
 - name: J4
   motor_id: 5
   feedback_id: 21
   direction: -1.0
   ratio: 1.0
-  offset: 0.03226678073380225
+  offset: -0.0033983550971977486
 - name: J5
   motor_id: 6
   feedback_id: 22
