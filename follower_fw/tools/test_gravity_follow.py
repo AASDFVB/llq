@@ -1,4 +1,5 @@
 """Offline tests only: no ROS initialization or serial device access."""
+import math
 import struct
 import unittest
 from types import SimpleNamespace as NS
@@ -18,7 +19,7 @@ class Clock:
         return round(self.now * 1e9)
 
 
-def messages(clock, q=(.1, .2, .3, .4, .5, .6), stamp=None):
+def messages(clock, q=(.1, .05, .3, .4, .5, .6), stamp=None):
     stamp = clock.ns() if stamp is None else stamp
     header = NS(stamp=NS(sec=stamp // 10**9, nanosec=stamp % 10**9))
     names = (*JOINT_NAMES, 'j6_joint')
@@ -39,6 +40,8 @@ class FakeLink:
         self.fail = None
         self.on_request = lambda cmd: None
         self.operator_calls = []
+        self.stream = None
+        self.stream_count = 0
 
     def request(self, cmd, response=None, payload=b''):
         self.calls.append((cmd, response, payload))
@@ -66,6 +69,13 @@ class FakeLink:
         if cmd == 0x14:
             assert self.state in (0, 2) and len(payload) == 24
             self.state = 2
+        elif cmd == 0x19:
+            assert len(payload) == 2 and payload[0] in (0, 1)
+            return b''
+        elif cmd == 0x1A:
+            assert len(payload) == 4
+            self.slew = struct.unpack('<f', payload)[0]
+            return b''
         elif cmd == 0x15:
             assert not payload
             self.state = 0
@@ -98,7 +108,7 @@ class FollowTests(unittest.TestCase):
         self.session = FollowSession(
             self.link, self.leader, report=lambda _: None, clock=self.clock)
 
-    def push(self, q=(.1, .2, .3, .4, .5, .6)):
+    def push(self, q=(.1, .05, .3, .4, .5, .6)):
         pos, status = messages(self.clock, q)
         self.leader.push('position', pos)
         self.leader.push('status', status)
@@ -115,9 +125,9 @@ class FollowTests(unittest.TestCase):
         self.push()
         self.session.tick()
         self.assertEqual(self.link.targets(),
-                         [struct.pack('<6f', .1, .2, .3, .4, .5, .6)])
+                         [struct.pack('<6f', .1, .05, .3, .4, .5, .6)])
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 2)
         self.assertFalse(self.session.closed)
@@ -126,12 +136,12 @@ class FollowTests(unittest.TestCase):
         self.start()
         status_queries = self.link.count(0x0d)
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick()
         self.assertEqual(self.link.count(0x0d), status_queries)
         self.assertEqual(len(self.link.targets()), 2)
         self.clock.now += 1.0
-        self.push((.3, .4, .5, .6, .7, .8))
+        self.push((.3, .05, .5, .6, .7, .8))
         self.session.tick()
         self.assertGreater(self.link.count(0x0d), status_queries)
 
@@ -197,7 +207,7 @@ class FollowTests(unittest.TestCase):
         self.assertFalse(self.session.following)
         self.assertEqual(self.link.count(0x15), 0)
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 2)
         self.assertTrue(self.session.following)
@@ -212,20 +222,128 @@ class FollowTests(unittest.TestCase):
         self.assertFalse(self.session.closed)
         self.assertEqual(self.link.count(0x15), 0)
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 2)
 
-    def test_target_outside_reference_range_not_sent(self):
-        self.push((3.2, .2, .3, .4, .5, .6))
+    def _stream_session(self, target_hz=0, poll=False):
+        self.session = FollowSession(self.link, self.leader, report=lambda _: None,
+                                     clock=self.clock, stream=True, stream_hz=50,
+                                     target_hz=target_hz, poll=poll)
+        self.push()
+        self.session.tick()                      # sends CMD_SET_STREAM(1, 20)
+        self.assertEqual(self.link.count(0x19), 1)
+        self.assertEqual(self.link.count(0x0d), 0)
+        self.link.stream = {'calibrated': 1, 'seen': 0x3f, 'follow': 0, 'state': 0,
+                            't_ms': 0, 'q': [0.] * 6}
+        self.link.stream_count = 1
+
+    def test_stream_mode_no_polling_and_fixed_target_rate(self):
+        self._stream_session(target_hz=30)
+        self.clock.now += .02
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 1)
+        self.clock.now += .02
+        self.session.tick()                      # 30 Hz: 20 ms elapsed < 33 ms
+        self.assertEqual(len(self.link.targets()), 1)
+        self.clock.now += .02
+        self.session.tick()                      # 40 ms elapsed: resend same target
+        self.assertEqual(len(self.link.targets()), 2)
+        self.assertEqual(self.link.count(0x0d), 0)   # never polls
+        self.assertEqual(self.link.count(0x0e), 0)
+
+    def test_stream_stale_blocks_targets(self):
+        reports = []
+        self.session = FollowSession(self.link, self.leader, report=reports.append,
+                                     clock=self.clock, stream=True, stream_hz=50,
+                                     target_hz=0, poll=False)
+        self.push()
+        self.session.tick()
+        self.link.stream = {'calibrated': 1, 'seen': 0x3f, 'follow': 0, 'state': 0,
+                            't_ms': 0, 'q': [0.] * 6}
+        self.link.stream_count = 1
+        self.clock.now += .02
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 1)
+        self.clock.now += .4                     # stream stale > 0.3 s
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 1)
+        self.assertTrue(any('状态流不可用' in r and 'age=' in r for r in reports))
+
+    def test_stream_recovery_is_reported(self):
+        reports = []
+        self.session = FollowSession(self.link, self.leader, report=reports.append,
+                                     clock=self.clock, stream=True, stream_hz=50,
+                                     target_hz=0, poll=False)
+        self.push()
+        self.session.tick()
+        self.link.stream = {'calibrated': 1, 'seen': 0x3f, 'follow': 0, 'state': 0,
+                            't_ms': 0, 'q': [0.] * 6}
+        self.link.stream_count = 1
+        self.clock.now += .02
+        self.session.tick()
+        self.clock.now += .4                    # stale
+        self.session.tick()
+        self.assertTrue(any('状态流不可用' in r for r in reports))
+        self.link.stream_count = 2              # fresh frame again
+        self.clock.now += .02
+        self.session.tick()
+        self.assertTrue(any('状态流恢复' in r for r in reports))
+
+    def test_leader_recovery_is_reported(self):
+        reports = []
+        self.session = FollowSession(self.link, self.leader, report=reports.append,
+                                     clock=self.clock)
+        self.push()
+        self.session.tick()
+        _, status = messages(self.clock)
+        status.fault = True
+        self.leader.push('status', status)
+        self.clock.now += .05
+        self.session.tick()
+        self.assertTrue(any('主臂反馈中断' in r for r in reports))
+        self.clock.now += .05
+        self.push()
+        self.session.tick()
+        self.assertTrue(any('主臂反馈恢复' in r for r in reports))
+
+    def test_stream_incomplete_mask_blocks_targets(self):
+        self._stream_session()
+        self.link.stream['seen'] = 0x1f          # J5 missing
+        self.clock.now += .02
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 0)
+
+    def test_follow_slew_option_is_sent(self):
+        self.session = FollowSession(self.link, self.leader, report=lambda _: None,
+                                     clock=self.clock, follow_slew=0.7)
+        self.push()
+        self.session.tick()
+        self.assertEqual(self.link.count(0x1A), 1)
+        self.assertAlmostEqual(self.link.slew, 0.7, places=6)
+
+    def test_target_beyond_two_pi_not_sent(self):
+        # Anything outside +-2*pi is refused; inside it every axis is accepted.
+        self.push((0., 6.5, 0., 0., 0., 0.))
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 0)
+        self.assertFalse(self.session.closed)
+        self.push((6.5, 0., 0., 0., 0., 0.))
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 0)
+        self.assertFalse(self.session.closed)
+
+    def test_target_inside_two_pi_is_sent_even_beyond_old_limits(self):
+        # 3.2 rad and J1 = 0.2 are outside the old +-pi / per-axis gates.
+        self.push((3.2, .2, .1, .0, .0, .0))
+        self.session.tick()
+        self.assertEqual(len(self.link.targets()), 1)
         self.assertFalse(self.session.closed)
 
     def test_target_write_does_not_wait_for_ack(self):
         self.start()
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 2)
         self.assertFalse(self.session.closed)
@@ -259,12 +377,12 @@ class FollowTests(unittest.TestCase):
     def test_gripper_and_payload_commands_work_during_follow(self):
         self.start()
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick('open-confirm')
         self.assertEqual(self.link.operator_calls[-1], (0x11, b'\x01'))
         self.assertFalse(self.session.closed)
         self.clock.now += .05
-        self.push((.3, .4, .5, .6, .7, .8))
+        self.push((.3, .05, .5, .6, .7, .8))
         self.session.tick('grip-confirm -0.317103')
         self.assertEqual(self.link.operator_calls[-1],
                          (0x11, b'\x03' + struct.pack('<f', -.317103)))
@@ -275,19 +393,19 @@ class FollowTests(unittest.TestCase):
         self.clock.now += .05
         self.link.g = (1, 1, 1, 1., .5)
         self.link.grip = (3, 3, 0)
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
         self.session.tick('payload-on-confirm')
         self.assertEqual(self.link.operator_calls[-1], (0x0c, b'\x01'))
         self.assertFalse(self.session.closed)
         self.clock.now += .2
-        self.push((.3, .4, .5, .6, .7, .8))
+        self.push((.3, .05, .5, .6, .7, .8))
         self.session.tick()
         self.assertEqual(len(self.link.targets()), 3)
 
     def test_operator_command_rejected_does_not_stop_arm_follow(self):
         self.start()
         self.clock.now += .05
-        self.push((.2, .3, .4, .5, .6, .7))
+        self.push((.2, .05, .4, .5, .6, .7))
 
         def reject(cmd):
             if cmd == 0x11:

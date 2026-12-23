@@ -48,9 +48,20 @@ static bool send_can(uint8_t bus, uint16_t id, const uint8_t d[8])
 static void clear(void) {}
 static uint8_t info_payload[16];
 static uint16_t info_len;
+static uint8_t stream_frame[32];
+static uint16_t stream_frame_len;
+static unsigned stream_frames;
+
 static bool serial(const uint8_t *data, uint16_t size)
 {
     assert(size >= 6);
+    if (data[1] == RSP_STREAM) {
+        stream_frame_len = (uint16_t)(size - 6);
+        if (stream_frame_len > sizeof stream_frame) stream_frame_len = (uint16_t)sizeof stream_frame;
+        memcpy(stream_frame, data + 4, stream_frame_len);
+        ++stream_frames;
+        return true; /* unsolicited: never touches `response` */
+    }
     if (data[1] == RSP_INFO) {
         info_len = (uint16_t)(size - 6);
         if (info_len > sizeof info_payload) info_len = (uint16_t)sizeof info_payload;
@@ -174,8 +185,16 @@ static void reference_boot_gravity(void)
 
     /* Reference teleop: a changed target starts immediately, uses 2.5 rad/s
      * and restores the user's tuned home gains after the original 500 ms ramp. */
-    float target_raw[6]={.3f,.2f,.1f,0.f,0.f,0.f};
+    float target_raw[6]={.3f,.2f,.1f,0.f,0.f,0.f}; /* J1 = 0.2 is accepted within +-2*pi */
     uint8_t target[24];
+    /* Targets beyond +-2*pi are rejected (whole frame, no per-axis clamping). */
+    {
+        float bad_raw[6]={.3f,6.5f,.1f,0.f,0.f,0.f};
+        uint8_t bad[24];
+        memcpy(bad,bad_raw,sizeof(bad));
+        cmd(&f,CMD_FOLLOW_TARGET,bad,sizeof(bad),6300);
+        assert(response==RSP_NACK && !f.follow);
+    }
     memcpy(target,target_raw,sizeof(target));
     cmd(&f,CMD_FOLLOW_TARGET,target,sizeof(target),6300);
     assert(response==RSP_ACK && f.follow==2);
@@ -277,6 +296,62 @@ static void reference_per_axis_feedforward_limits(void)
         assert(fabsf(fabsf(tau)-expected[i])<.01f);
     }
     puts("Original per-axis feedforward saturation limits PASS");
+}
+
+static void follow_slew_test(void)
+{
+    follower_t f;
+    follower_init(&f, (follower_io_t){send_can, clear, serial, 0}, 0);
+    assert(f.follow_slew == 2.5f);
+    float slew = 0.7f;
+    cmd(&f, CMD_SET_FOLLOW_SLEW, (const uint8_t *)&slew, 4, 10);
+    assert(response == RSP_ACK && f.follow_slew == 0.7f);
+    slew = 5.f;
+    cmd(&f, CMD_SET_FOLLOW_SLEW, (const uint8_t *)&slew, 4, 10);
+    assert(response == RSP_NACK && f.follow_slew == 0.7f);
+    slew = 0.f;
+    cmd(&f, CMD_SET_FOLLOW_SLEW, (const uint8_t *)&slew, 4, 10);
+    assert(response == RSP_NACK && f.follow_slew == 0.7f);
+    cmd(&f, CMD_SET_FOLLOW_SLEW, (const uint8_t *)&slew, 3, 10);
+    assert(response == RSP_NACK && f.follow_slew == 0.7f);
+    puts("Follow slew config (0x1A) PASS");
+}
+
+static void stream_test(void)
+{
+    follower_t f;
+    follower_init(&f, (follower_io_t){send_can, clear, serial, 0}, 0);
+    stream_frames = 0;
+    follower_tick(&f, 100);
+    assert(stream_frames == 0); /* disabled by default */
+    uint8_t bad[2] = {1, 5};    /* period < 10 ms rejected */
+    cmd(&f, CMD_SET_STREAM, bad, 2, 100);
+    assert(response == RSP_NACK && !f.stream_enabled);
+    uint8_t on[2] = {1, 20};    /* 50 Hz push */
+    cmd(&f, CMD_SET_STREAM, on, 2, 100);
+    assert(response == RSP_ACK && f.stream_enabled && f.stream_period_ms == 20);
+    follower_tick(&f, 100);
+    assert(stream_frames == 0); /* no frame in the same millisecond */
+    feedback(&f, 100, 1);
+    f.axis[0].q = 1.5f;
+    follower_tick(&f, 120);
+    assert(stream_frames == 1 && stream_frame_len == 20);
+    assert(stream_frame[1] == 0x3f);            /* fresh J0..J5 mask */
+    assert(stream_frame[2] == f.follow && stream_frame[3] == f.state);
+    assert(stream_frame[4] == 120 && stream_frame[5] == 0);
+    assert(stream_frame[6] == 0 && stream_frame[7] == 0);
+    const int16_t mrad = (int16_t)((uint16_t)stream_frame[8] | ((uint16_t)stream_frame[9] << 8));
+    assert(mrad == 1500);
+    follower_tick(&f, 130);
+    assert(stream_frames == 1); /* 20 ms period respected */
+    follower_tick(&f, 140);
+    assert(stream_frames == 2);
+    uint8_t off[2] = {0, 0};
+    cmd(&f, CMD_SET_STREAM, off, 2, 140);
+    assert(response == RSP_ACK && !f.stream_enabled);
+    follower_tick(&f, 200);
+    assert(stream_frames == 2); /* disabled: no further frames */
+    puts("Status stream (50 Hz push, opt-in) PASS");
 }
 
 int main(void)
@@ -418,6 +493,8 @@ int main(void)
     puts("Gravity explicit enable, ramp, payload and communication watchdog PASS");
     assert(!gravity_bridge_ready());
     puts("Local key gravity authorization PASS");
+    follow_slew_test();
+    stream_test();
     reference_boot_gravity();
     reference_per_axis_feedforward_limits();
 }

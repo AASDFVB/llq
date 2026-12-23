@@ -28,6 +28,20 @@ class Link:
         self.serial = serial
         self.seq = 0
         self.buf = bytearray()
+        self.stream = None       # latest unsolicited 0x8b frame
+        self.stream_count = 0
+
+    def _accept_stream(self, payload):
+        """Decode the unsolicited status frame: calibrated, seen, follow, state, t_ms, six int16 mrad."""
+        if len(payload) != 20:
+            return
+        calibrated, seen, follow, state = payload[0], payload[1], payload[2], payload[3]
+        t_ms = int.from_bytes(payload[4:8], 'little')
+        q = [int.from_bytes(payload[8 + 2 * i:10 + 2 * i], 'little', signed=True) / 1000.0
+             for i in range(6)]
+        self.stream = {'calibrated': calibrated, 'seen': seen, 'follow': follow,
+                       'state': state, 't_ms': t_ms, 'q': q}
+        self.stream_count += 1
 
     def request(self, cmd, response=None, payload=b''):
         self.seq = (self.seq + 1) % 256
@@ -47,6 +61,9 @@ class Link:
                 f = bytes(self.buf[:n])
                 del self.buf[:n]
                 if binascii.crc_hqx(f[1:-2], 65535) != int.from_bytes(f[-2:], 'little'):
+                    continue
+                if f[1] == 0x8b:          # unsolicited stream: never a request reply
+                    self._accept_stream(f[4:-2])
                     continue
                 if f[2] != self.seq:
                     continue
@@ -88,6 +105,8 @@ class Link:
             del self.buf[:size]
             if binascii.crc_hqx(f[1:-2], 65535) != int.from_bytes(f[-2:], 'little'):
                 continue
+            if f[1] == 0x8b:
+                self._accept_stream(f[4:-2])
 
 
 def home_allowed(gravity, home):

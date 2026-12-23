@@ -26,6 +26,12 @@ class SafetyError(ValueError):
     pass
 
 
+# Follow targets are accepted within +-2*pi. The C board no longer enforces the
+# per-axis ROS range on 0x14 (it still rejects anything beyond +-2*pi) and the
+# reference board has no soft limit, so the envelope must be kept clear.
+FOLLOW_LIMIT = 2 * math.pi
+
+
 def stamp_ns(header):
     stamp = header.stamp.sec * 1_000_000_000 + header.stamp.nanosec
     if stamp <= 0 or not 0 <= header.stamp.nanosec < 1_000_000_000:
@@ -151,8 +157,23 @@ class LeaderInput:
 
 class FollowSession:
     """Reference-style serial follow; never enables motors remotely."""
-    def __init__(self, link, leader, report=print, clock=time.monotonic):
+    def __init__(self, link, leader, report=print, clock=time.monotonic,
+                 stream=False, stream_hz=50, target_hz=0, poll=True, follow_slew=None):
         self.link, self.leader, self.report, self.clock = link, leader, report, clock
+        self.stream = stream
+        self.stream_hz = stream_hz
+        self.target_hz = target_hz
+        self.poll = poll
+        self.follow_slew = follow_slew
+        self.slew_sent = False
+        self.stream_sent = False
+        self.last_stream_count = 0
+        self.last_stream_time = None
+        self._stream_reason = None
+        self._stream_reason_time = None
+        self._stream_blocked = False
+        self._poll_blocked = False
+        self._paused_reported = False
         self.arm_attempted = False
         self.following = False
         self.closed = False
@@ -164,12 +185,20 @@ class FollowSession:
         self.last_sent_target = None
         self.last_target_time = None
         self.paused = False
+        self.qmin = (-FOLLOW_LIMIT,) * 6
+        self.qmax = (FOLLOW_LIMIT,) * 6
 
     def stop(self, reason):
         if self.closed:
             return
         self.closed = True  # latch BEFORE any final I/O, including stop itself
         self.following = False
+        if self.stream_sent:
+            try:
+                self.link.write_only(0x19, payload=b'\x00\x00')
+            except Exception:
+                pass
+            self.stream_sent = False
         if self.arm_attempted:
             try:
                 self.link.write_only(0x15)
@@ -249,8 +278,56 @@ class FollowSession:
         self.last_tick = now
         try:
             self.link.pump()
-            if (self.last_status_check is None or
-                    now - self.last_status_check >= STATUS_PERIOD - 1e-9):
+            if self.follow_slew is not None and not self.slew_sent:
+                try:
+                    self.link.request(0x1A, payload=struct.pack('<f', self.follow_slew))
+                    self.slew_sent = True
+                    self.report(f'已设置从臂跟随限速 {self.follow_slew:g} rad/s。')
+                except Exception as exc:
+                    self.report(f'设置跟随限速失败：{exc}；保持固件默认 2.5 rad/s。')
+            if self.stream and not self.stream_sent:
+                period_ms = max(10, min(100, round(1000 / self.stream_hz)))
+                try:
+                    self.link.request(0x19, payload=bytes((1, period_ms)))
+                    self.stream_sent = True
+                    self.report(f'已开启 C 板状态流 {self.stream_hz:g} Hz；主机停止轮询。')
+                except Exception as exc:
+                    self.stream = False
+                    self.report(f'状态流开启失败：{exc}；回退到轮询模式。')
+            if self.stream:
+                if self.link.stream_count != self.last_stream_count:
+                    self.last_stream_count = self.link.stream_count
+                    self.last_stream_time = now
+                stream = self.link.stream
+                age = (now - self.last_stream_time) if self.last_stream_time is not None else 0.
+                fresh = stream is not None and self.last_stream_time is not None and age <= .3
+                allowed = (fresh and stream['calibrated'] == 1 and
+                           (stream['seen'] & self.ARM_SEEN) == self.ARM_SEEN and
+                           stream['follow'] in (0, 2))
+                self.following = bool(stream and stream['follow'] == 2)
+                if not allowed:
+                    if stream is None:
+                        reason = '尚未收到状态流帧（检查串口/波特率/固件是否为状态流版）'
+                    else:
+                        reason = (f"seen=0x{stream['seen']:02x}（需 0x3f） follow={stream['follow']} "
+                                  f"calibrated={stream['calibrated']} age={age:.2f}s")
+                    if (reason != self._stream_reason or self._stream_reason_time is None or
+                            now - self._stream_reason_time >= 1.0):
+                        self.report(f'未发送：从臂状态流不可用（{reason}）。')
+                        self._stream_reason = reason
+                        self._stream_reason_time = now
+                    self._stream_blocked = True
+                    return
+                if self._stream_blocked:
+                    self._stream_blocked = False
+                    self._stream_reason = None
+                    self.report(f"从臂状态流恢复（seen=0x{stream['seen']:02x} "
+                                f"follow={stream['follow']} age={age:.2f}s），恢复发送目标。")
+                if not self.poll:
+                    self.status_allowed = True
+                    self.last_sent_target = None
+            if (self.poll and (self.last_status_check is None or
+                    now - self.last_status_check >= STATUS_PERIOD - 1e-9)):
                 self.last_status_check = now
                 was_allowed = self.status_allowed
                 try:
@@ -273,9 +350,13 @@ class FollowSession:
                         # The next new target may start/relatch immediately.
                         self.last_sent_target = None
                 if not self.status_allowed:
+                    self._poll_blocked = True
                     self.report('未发送：从臂尚未满足参考模式的使能/跟随/夹爪条件。')
                     return
-            if not self.status_allowed:
+                if self._poll_blocked:
+                    self._poll_blocked = False
+                    self.report('从臂状态恢复（轮询模式），恢复发送目标。')
+            if self.poll and not self.status_allowed:
                 return
             if command and command != 'quit':
                 self._operator_command(command)
@@ -292,15 +373,21 @@ class FollowSession:
                 self.following = False
                 self.paused = True
                 return
+            if self.paused:
+                self.report('主臂反馈恢复，继续发送目标。')
             self.paused = False
             target = s.target
-            if any(abs(x) > math.pi for x in target):
-                self.report('未发送：主臂目标超出参考固件允许的 ±π rad。')
-                return
-            # Send changed targets immediately, and refresh an unchanged target
-            # every KEEPALIVE so the 300 ms firmware timeout does not drop follow
-            # when the leader is stationary. A missing host/feedback still times out.
-            if (self.last_sent_target is not None and
+            for i, (x, lo, hi) in enumerate(zip(target, self.qmin, self.qmax)):
+                if not lo <= x <= hi:
+                    self.report(f'未发送：主臂 J{i} 目标 {x:+.3f} rad 超出从臂允许范围 '
+                                f'[{lo:+.3f}, {hi:+.3f}] rad。')
+                    return
+            # Fixed-rate (reference-project style) or change + keepalive send cadence.
+            if self.target_hz > 0:
+                if (self.last_target_time is not None and
+                        now - self.last_target_time < 1.0 / self.target_hz - 1e-9):
+                    return
+            elif (self.last_sent_target is not None and
                     max(abs(a - b) for a, b in zip(target, self.last_sent_target)) <= TARGET_EPS and
                     self.last_target_time is not None and
                     now - self.last_target_time < KEEPALIVE - 1e-9):
@@ -322,6 +409,17 @@ def main():
     parser.add_argument('--port', default='/dev/ttyACM0')
     parser.add_argument('--joint-states-topic', default='/leader/joint_states',
                         help='actual leader controller topic (override only for an intentional ROS remapping)')
+    parser.add_argument('--stream', action='store_true',
+                        help='read the C board 0x8b push stream instead of polling status')
+    parser.add_argument('--stream-hz', type=float, default=50.,
+                        help='push stream rate (10..100 Hz, default 50)')
+    parser.add_argument('--target-hz', type=float, default=0.,
+                        help='fixed target rate (e.g. 30); 0 keeps change+keepalive sending')
+    parser.add_argument('--no-poll', action='store_true',
+                        help='with --stream: skip status polling entirely (firmware 300 ms timeout guards)')
+    parser.add_argument('--follow-slew', type=float, default=None,
+                        help='follow target slew limit rad/s (0.1..2.5; default firmware 2.5); '
+                             'lower smooths sparse target updates')
     args = parser.parse_args()
 
     import serial
@@ -367,7 +465,10 @@ def main():
     receiver.start()
     try:
         with serial.Serial(args.port, 115200, timeout=.01, write_timeout=.05, exclusive=True) as s:
-            session = FollowSession(Link(s), leader, report=lambda msg: print(msg, flush=True))
+            session = FollowSession(Link(s), leader, report=lambda msg: print(msg, flush=True),
+                                    stream=args.stream, stream_hz=args.stream_hz,
+                                    target_hz=args.target_hz, poll=not args.no_poll,
+                                    follow_slew=args.follow_slew)
             print('空载并可靠支撑双臂，确认环境安全、参考上电版已自动使能。'
                   '主臂反馈健康且从臂满足条件后，主机自动发送变化目标，目标不变时每100ms重发；主机或主臂反馈异常停发后300ms固件退回本地重力补偿，'
                   '目标再次变化自动重新接管。跟随中可输入 open-confirm / close-confirm / '

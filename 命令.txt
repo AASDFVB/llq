@@ -199,6 +199,41 @@ ros2 service call /leader/cancel_point std_srvs/srv/Trigger '{}'
      服务不可用或控制器 inactive 时打印原因并返回，不重试。
    * 每键 0.3 s 去抖；设备拔出后自动重连。
 
+A3-c 状态流模式（参考项目同款：单向流 + 匀速发送）
+------------------------------------------------------------
+默认关闭时行为不变：主机每秒轮询 5 条状态、目标变化才发、不变每 100 ms 保活。
+打开后 C 板主动推流、主机不轮询、目标按固定频率发（都不等应答）：
+
+  cd ~/Desktop/llq/leader_ws
+  source /opt/ros/jazzy/setup.bash && source install/setup.bash
+  export ROS_DOMAIN_ID=0
+  python3 ../follower_fw/tools/gravity_follow.py --port /dev/ttyACM0 \
+      --stream --stream-hz 50 --target-hz 30 --no-poll
+
+  协议：CMD_SET_STREAM=0x19，payload {enable u8, period_ms u8(10..100)}
+        RSP_STREAM=0x8b，seq=0，20 字节：
+        calibrated, seen_mask, follow_state, state, t_ms(u32 LE),
+        然后 6 个 int16 LE = 关节角 ×1000（mrad）
+  C 板每 period_ms 主动推一帧；主机读最新帧判断新鲜度（>0.3 s 不发目标）。
+
+  带宽估算（115200 8N1）：
+    状态流 50 Hz × 26 字节 ≈ 1.3 KB/s
+    目标   30 Hz × 30 字节 ≈ 0.9 KB/s
+    合计约 2.2 KB/s —— 参考文档实测 SEEKFREE 无线约 0.7 KB/s，**无线会超带宽**。
+    50/30 组合请用有线 CH340；无线建议先试 --stream-hz 20 --target-hz 15。
+  参数：--stream-hz 10..100（默认 50）；--target-hz 0 表示保持原"变化+保活"发送；
+        --no-poll 跟随中完全不轮询（固件 300 ms 看门狗兜底，主机失去夹爪/故障感知）；
+        --follow-slew 0.1..2.5 rad/s（默认 2.5，走 0x1A 固件命令）：
+        无线下目标更新稀疏时，把每步台阶匀速走完可消除抖动。
+
+  无线推荐（实测总带宽约 560 B/s，延迟 0.11 s，无积压）：
+    --stream --stream-hz 10 --target-hz 10 --no-poll --follow-slew 0.4
+  说明：30 Hz 目标 + 20 Hz 流（约 1.4 KB/s）会塞满 SEEKFREE 模块缓冲，
+        实测从臂回放主臂轨迹延迟约 4.4 s；降到 10/10 后延迟 0.11 s。
+  有线推荐（11.5 KB/s，不需要限速）：
+    --port /dev/ttyUSB0 --stream --stream-hz 50 --target-hz 50 --no-poll
+  默认不开启；不开启时与旧行为完全一致。
+
 A4 六轴滑块（只读显示）与纯模型显示
 ------------------------------------------------------------
 先分清两种滑块，它们不能互相替代：
@@ -420,7 +455,12 @@ python3 ../follower_fw/tools/gravity_follow.py --port /dev/ttyACM0
    * 主机停止发送 300 ms 后，C 板退出位置跟随并保留本地空载重力补偿；新目标自动重新接管。
    * J1–J5 同向，J0 仅对跟随目标取反（固件 reference_follow_sign.h；C 板 J0 反馈与零点方向不变）。
    * 从臂目标限速 2.5 rad/s；跟随增益关节侧 KP=[80,150,130,150,120,30]、
-     KD=[1.5,3.5,2.5,1.5,1.5,1.5]，500 ms 渐入，目标限制 ±π rad。
+     KD=[1.5,3.5,2.5,1.5,1.5,1.5]，500 ms 渐入。
+   * 跟随目标限位为 **±2π rad**（6.2831853），主机与 C 板一致；超出整帧拒绝（NACK 2），
+     不做逐轴裁剪。目标仍按 wrap_pi 最短方向追，所以超过 ±π 的目标不会走长路径。
+     ⚠ 参考上电版没有软限位/力矩锁停，±2π 只是协议门限，**不是机械安全限位**；
+     运动包络必须由操作者保证。
+     （历史：最初为统一 ±π，2026-12-23 曾改为逐轴 ros_qmin/ros_qmax，同日改为 ±2π。）
    * J6 夹爪不参与手臂 active/跟随，J6 未使能不阻塞六轴跟随。
 
 B5 夹爪与负载（在终端 C 输入，不是 shell 命令）

@@ -67,6 +67,12 @@ typedef struct {
     uint8_t reference_retry;
     bool reference_clear_sent;
     uint32_t reference_can_drops;
+    /* Opt-in unsolicited status stream (reference-project style): the host
+     * stops polling and reads pushed frames instead. Disabled by default. */
+    bool stream_enabled;
+    uint8_t stream_period_ms; /* 10..100 */
+    float follow_slew;        /* rad/s, default 2.5 (reference); lower smooths sparse targets */
+    uint32_t stream_last_ms;
 } follower_t;
 void follower_init(follower_t *f, follower_io_t io, uint32_t now);
 /* Call once, directly after initialization, only in the opt-in firmware. */

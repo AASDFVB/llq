@@ -189,6 +189,8 @@ void follower_init(follower_t*f, follower_io_t io, uint32_t now)
     memset(f, 0, sizeof(*f));
     f->io = io;
     f->now = f->last_control = f->last_frame = f->last_target = now;
+    f->stream_period_ms = 20u; /* 50 Hz when enabled; stream itself stays off */
+    f->follow_slew = 2.5f;     /* reference firmware default; override via 0x1A */
     sp_reset(&f->parser); /* Explicit disable; never enable on boot. */ special(f, 0x7f, 0xfd);
 }
 
@@ -349,6 +351,28 @@ static void handle(follower_t*f)
         uint8_t data[3]={f->gripper.command.status,f->gripper.command.action,f->gripper.command.fault}, frame[9];
         if (!f->io.serial_send(frame,(uint16_t)sp_build(frame,RSP_GRIPPER,seq,data,3))) f->tx_fault=true;
         reply(f,cmd,seq,SP_OK); return;
+    }
+    if (cmd == CMD_SET_FOLLOW_SLEW) {
+        float slew;
+        if (n != 4) { reply(f, cmd, seq, SP_ERR_BAD_LEN); return; }
+        memcpy(&slew, p, 4);
+        if (!isfinite(slew) || slew < 0.1f || slew > 2.5f) {
+            reply(f, cmd, seq, SP_ERR_BAD_PAYLOAD);
+            return;
+        }
+        f->follow_slew = slew;
+        reply(f, cmd, seq, SP_OK);
+        return;
+    }
+    if (cmd == CMD_SET_STREAM) {
+        if (n != 2 || p[0] > 1 || (p[0] && (p[1] < 10 || p[1] > 100))) {
+            reply(f, cmd, seq, n == 2 ? SP_ERR_BAD_PAYLOAD : SP_ERR_BAD_LEN);
+            return;
+        }
+        f->stream_enabled = p[0] != 0;
+        if (p[0]) { f->stream_period_ms = p[1]; f->stream_last_ms = f->now; }
+        reply(f, cmd, seq, SP_OK);
+        return;
     }
     if (cmd == CMD_GET_DIAG) {
         if (n) { reply(f,cmd,seq,SP_ERR_BAD_LEN); return; }
@@ -572,7 +596,11 @@ static void handle(follower_t*f)
                     break;
                 }
                 const float target=sp_get_f32(p+4*i);
-                if (!isfinite(target) || fabsf(target)>3.1415927f) {
+                /* Follow targets are accepted within +-2*pi. The per-axis ROS
+                 * range (ros_qmin/ros_qmax) is no longer enforced here; the
+                 * reference board has no soft limit, so the envelope must be
+                 * kept clear by the operator. */
+                if (!isfinite(target) || fabsf(target)>6.2831853f) {
                     err=SP_ERR_BAD_PAYLOAD;
                     break;
                 }
@@ -883,7 +911,7 @@ static void reference_tick(follower_t *f, uint32_t now, uint32_t elapsed)
             for (int i=0;i<6 && ok;++i) {
                 axis_t *a=&f->axis[i];
                 if (following) {
-                    const float step=2.5f*elapsed*.001f;
+                    const float step=f->follow_slew*elapsed*.001f;
                     f->follow_target[i]+=fmaxf(-step,fminf(step,
                         f->follow_goal[i]-f->follow_target[i]));
                     ok=gravity_reference_follow_command(i,a->raw_pm,a->raw_dq,
@@ -934,9 +962,44 @@ static void reference_tick(follower_t *f, uint32_t now, uint32_t elapsed)
     }
 }
 
+/* Unsolicited 20-byte status frame, seq 0, no ACK expected:
+ * calibrated, fresh mask, follow state, state, t_ms, then six int16 mrad
+ * ROS joint angles. Mirrors the reference project's 50 Hz "J" stream so the
+ * host never has to poll. */
+static void stream_service(follower_t *f, uint32_t now)
+{
+    if (!f->stream_enabled || (uint32_t)(now - f->stream_last_ms) < f->stream_period_ms) return;
+    f->stream_last_ms = now;
+    uint8_t data[20] = {0}, frame[26];
+    data[0] = gravity_bridge_ready();
+    for (int i = 0; i < 6; ++i) {
+        float q = 0.f, dq;
+        if (fresh(f, i)) {
+            bool ok = f->reference_mode ?
+                gravity_reference_joint_feedback(i, f->axis[i].raw_pm, f->axis[i].raw_dq, &q, &dq) :
+                (isfinite(f->axis[i].q) && (q = f->axis[i].q, true));
+            if (ok) {
+                data[1] |= (uint8_t)(1u << i);
+                float mrad = q * 1000.f;
+                if (mrad > 32767.f) mrad = 32767.f;
+                if (mrad < -32768.f) mrad = -32768.f;
+                const int16_t v = (int16_t)mrad;
+                data[8 + 2 * i] = (uint8_t)v;
+                data[9 + 2 * i] = (uint8_t)(v >> 8);
+            }
+        }
+    }
+    data[2] = f->follow;
+    data[3] = f->state;
+    data[4] = (uint8_t)now; data[5] = (uint8_t)(now >> 8);
+    data[6] = (uint8_t)(now >> 16); data[7] = (uint8_t)(now >> 24);
+    (void)f->io.serial_send(frame, (uint16_t)sp_build(frame, RSP_STREAM, 0, data, 20));
+}
+
 void follower_tick(follower_t*f, uint32_t now)
 {
     f->now = now;
+    stream_service(f, now);
     uint32_t elapsed = now - f->last_control;
     if (elapsed < CONTROL_MS)
     {

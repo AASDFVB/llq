@@ -39,6 +39,8 @@ enum {
     CMD_GET_FOLLOW = 0x16,
     CMD_FOLLOW_ALIGN = 0x17,
     CMD_GET_DIAG = 0x18,
+    CMD_SET_STREAM = 0x19,
+    CMD_SET_FOLLOW_SLEW = 0x1A,
 };
 
 /* C 板 → PC */
@@ -53,6 +55,7 @@ enum {
     RSP_HOME = 0x88,
     RSP_GRIPPER = 0x89,
     RSP_FOLLOW = 0x8a,
+    RSP_STREAM = 0x8b,
 };
 
 /* 错误码 */
